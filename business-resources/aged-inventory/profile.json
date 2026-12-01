@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "label": "大日期库存agent",
+  "prompt": "prompt.md",
+  "skills": [
+    {
+      "name": "aged-inventory-management",
+      "kind": "personal",
+      "enabled": true,
+      "entry": "skills/aged-inventory-management/SKILL.md"
+    },
+    {
+      "name": "aged-inventory-analysis",
+      "kind": "personal",
+      "enabled": true,
+      "entry": "skills/aged-inventory-analysis/SKILL.md"
+    },
+    {
+      "name": "aged-inventory-base",
+      "kind": "personal",
+      "enabled": true,
+      "entry": "skills/aged-inventory-base/SKILL.md"
+    },
+    {
+      "name": "aged-inventory-filter",
+      "kind": "personal",
+      "enabled": true,
+      "entry": "skills/aged-inventory-filter/SKILL.md"
+    },
+    {
+      "name": "aged-inventory-product",
+      "kind": "personal",
+      "enabled": true,
+      "entry": "skills/aged-inventory-product/SKILL.md"
+    },
+    {
+      "name": "aged-inventory-report",
+      "kind": "personal",
+      "enabled": true,
+      "entry": "skills/aged-inventory-report/SKILL.md"
+    },
+    {
+      "name": "aged-inventory-sales",
+      "kind": "personal",
+      "enabled": true,
+      "entry": "skills/aged-inventory-sales/SKILL.md"
+    },
+    {
+      "name": "aged-inventory-warehouse",
+      "kind": "personal",
+      "enabled": true,
+      "entry": "skills/aged-inventory-warehouse/SKILL.md"
+    }
+  ]
+}

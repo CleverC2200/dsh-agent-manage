@@ -1,0 +1,1 @@
+MATCH (k:库存记录) WHERE k.real_date = $day AND k.base = $base AND k.product_no IN $codes RETURN k.id AS id,k.real_date AS snapshot,k.product_no AS material_code,k.base AS base,k.batch AS inventory_batch,k.production_date AS production_date,k.warehouse_no AS warehouse_code,k.warehouse_name AS warehouse_name,k.live_qty AS live_qty ORDER BY id
