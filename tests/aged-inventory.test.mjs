@@ -11,10 +11,17 @@ const read = name => readFileSync(new URL(name, root), 'utf8')
 test('aged inventory profile enables each formal skill by its declared name', () => {
   const profile = JSON.parse(read('profile.json'))
   const expected = ['analysis', 'base', 'filter', 'management', 'product', 'report', 'sales', 'warehouse']
-  assert.deepEqual(profile.skills.map(skill => skill.name).sort(), expected.map(name => 'aged-inventory-' + name))
+  assert.deepEqual(
+    profile.skills.map(skill => skill.name).sort(),
+    expected.map(name => 'aged-inventory-' + name)
+  )
   for (const skill of profile.skills) {
     assert.equal(skill.enabled, true)
-    assert.ok(read(skill.entry).split(/\r?\n/).includes('name: ' + skill.name))
+    assert.ok(
+      read(skill.entry)
+        .split(/\r?\n/)
+        .includes('name: ' + skill.name)
+    )
   }
 })
 
