@@ -1,0 +1,1 @@
+MATCH (c:产销存记录) WHERE c.base = $base AND c.sap_no IN $codes AND c.date >= datetime($month_start) AND c.date < datetime($month_end) RETURN c.id AS id,c.base AS base,c.sap_no AS material_code,c.date AS month,c.plan_correct_version AS production_plan,c.monthly_production AS production_actual,c.sales_plan_ajustment AS sales_plan,c.sales_shipments AS sales_actual ORDER BY id

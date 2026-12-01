@@ -1,0 +1,14 @@
+{
+  "object": "入库记录",
+  "fields": {
+    "id": "id",
+    "warehouse_code": "warehouse_no",
+    "material_code": "product_no",
+    "batch_no": "quality_check_batch",
+    "date": "storage_date",
+    "quality": "quality_status",
+    "kind": "ASH_type",
+    "province": null
+  },
+  "asn_types": {}
+}
