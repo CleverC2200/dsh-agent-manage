@@ -25,7 +25,8 @@
     "Switch amendment cohort to latest-batch final loading completion lastshipmenttime; preserve quantity, exclusions and no-lock rules; distinguish WMS closing and missing shipment times on 2026-11-09",
     "Update supplied KPI details Skill on 2026-11-10; preserve five-part detail format while prioritizing current six-card code, quantity cancellation, shipment amendment, arrival ontime and production/sales snapshots; no business writes",
     "Move all six KPI definitions and targets to shared dashboard runtime; Skills retain read-only routing and response formats; preserve Cube and knowledge routes for other questions on 2026-11-10",
-    "Use business-facing Chinese explanations of current shared KPI contracts; keep technical identifiers for requested traceability and retain calculation, unit and evidence boundaries, 2026-11-17"
+    "Use business-facing Chinese explanations of current shared KPI contracts; keep technical identifiers for requested traceability and retain calculation, unit and evidence boundaries, 2026-11-17",
+    "Clarify authorized report-scope item and improvement imports, text validation and same-batch preview repair on 2026-12-01; preserve dialog confirmation and original source hashes"
   ],
   "files": [
     {
@@ -120,7 +121,7 @@
     {
       "path": "skills/operations-workbook-exception-import/references/workbench-write-contract.md",
       "sourceSha256": "fcb74ee08ebea5a667669d62a212e0580664f4a033a767415ecc92b8a7ca4bf6",
-      "packagedSha256": "1000fd70d0e6e32103fdd977ac91f43cb17054a5498a7c406240f770bb1b2063"
+      "packagedSha256": "f7aca838b4cc43be21104f10c10a05b1231df421b8bda21398eb67aeede37ff7"
     },
     {
       "path": "skills/operations-kpi-performance-analysis/references/ontime-contract.md",
