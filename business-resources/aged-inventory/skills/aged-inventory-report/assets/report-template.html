@@ -1,0 +1,306 @@
+<!doctype html>
+<!-- aged-inventory-report-template: 1 -->
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>大日期库存分析报告 · __SNAPSHOT__</title>
+<style>
+:root {
+  --canvas:#f7f8fa; --surface:#fff; --muted-surface:#f5f6f8; --hover-surface:#fffafb;
+  --text:#20232a; --body:#555d68; --muted:#858c96; --border:#e3e6ea; --divider:#eceef1;
+  --control-border:#d9dde3; --brand:#df1732; --brand-hover:#c91029; --brand-soft:#fff0f2;
+  --hover-border:#efabb4; --focus:#df173226; --neutral:#667085; --neutral-soft:#eef1f5;
+  --shadow:0 2px 10px #20273308;
+  color:var(--text); background:var(--canvas);
+  font:12px/1.7 "Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",Arial,sans-serif;
+}
+* {box-sizing:border-box}
+body {margin:0}
+main {max-width:1360px; margin:auto; padding:24px 24px 40px}
+h1,h2,p {margin:0}
+h1,h2 {font-weight:700; line-height:1.35}
+h1 {font-size:23px}
+h2 {font-size:18px}
+.report-header {display:grid; gap:3px; padding:10px 0 0}
+.report-meta,.section-meta {color:var(--muted); font-size:10px; line-height:1.4}
+.metrics {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:12px 0 20px}
+.metric,.panel {background:var(--surface); border:1px solid var(--border); border-radius:10px; box-shadow:var(--shadow)}
+.metric {display:grid; align-content:start; gap:4px; min-width:0; padding:12px}
+.metric dt {color:var(--body); font-size:11px; font-weight:700; line-height:1.4}
+.metric dd {margin:0; color:var(--text); font-size:30px; font-weight:750; line-height:1.1; letter-spacing:-.04em; font-variant-numeric:tabular-nums}
+.metric small {color:var(--muted); font-size:10px; line-height:1.4}
+.report-section + .report-section {margin-top:20px}
+.bar {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px; padding:10px 0; margin-bottom:12px}
+.title-block {min-width:0; display:grid; gap:3px}
+.controls {display:flex; gap:8px; align-items:center; min-width:0}
+input,select,button {font:inherit; color:var(--text); background:var(--surface); border:1px solid var(--control-border); border-radius:8px}
+input,select {height:36px; min-width:0; border-color:#c9ced7; border-radius:10px; padding:0 11px; color:#343b46; font-size:12px; font-weight:700; line-height:18px; box-shadow:0 1px 2px #1822300a}
+input::placeholder {color:#a0a4ac; font-weight:400}
+#query {width:216px}
+#category-picker {min-width:0}
+.selector-trigger {display:flex; align-items:center; justify-content:space-between; gap:18px; min-width:132px; max-width:100%; height:36px; padding:0 11px; border:1px solid #c9ced7; border-radius:10px; color:#343b46; font-size:12px; font-weight:700; line-height:18px; box-shadow:0 1px 2px #1822300a}
+.selector-chevron {flex:0 0 8px; width:8px; height:8px; margin-top:-4px; border-right:1.5px solid #697386; border-bottom:1.5px solid #697386; transform:rotate(45deg)}
+.selector-trigger:hover:not(:disabled) {border-color:#e8a4ae; background:#fff7f8; box-shadow:0 2px 8px #df173214}
+.selector-trigger[aria-expanded="true"]:not(:disabled) {border-color:#ce7280; background:var(--surface); box-shadow:0 0 0 3px #df173212}
+.selector-trigger[aria-expanded="true"] .selector-chevron {margin-top:4px; transform:rotate(225deg)}
+.selector-trigger:focus-visible {outline:0; border-color:#e59ca8; box-shadow:0 0 0 3px #df17321a}
+.selector-menu {position:fixed; z-index:80; display:grid; gap:2px; padding:5px; overflow:auto; border:1px solid #e7e9ee; border-radius:12px; background:var(--surface); box-shadow:0 14px 38px #18223024,0 2px 8px #1822300a}
+.selector-menu[hidden] {display:none}
+.selector-option {display:flex; justify-content:space-between; align-items:center; gap:8px; min-height:34px; padding:0 10px; border:0; border-radius:7px; color:#343b46; text-align:left; font-size:12px; font-weight:700; line-height:18px}
+.selector-option:hover:not(:disabled),.selector-option:focus-visible {outline:0; background:#ffedf0}
+.selector-option[aria-selected="true"] {background:#fff5f6}
+.selector-option[aria-selected="true"]::after {content:"✓"; color:#d61a35}
+input:hover,select:hover {border-color:#e8a4ae; background:#fff7f8; box-shadow:0 2px 8px #df173214}
+input:focus-visible,select:focus-visible {outline:0; border-color:#e59ca8; background:var(--surface); box-shadow:0 0 0 3px #df17321a}
+button {padding:5px 10px; font-size:11px; line-height:1.4; font-weight:650; cursor:pointer}
+button:hover:not(:disabled) {background:var(--hover-surface); border-color:var(--hover-border)}
+button:disabled {background:var(--muted-surface); border-color:var(--border); color:var(--muted); cursor:default}
+:focus-visible {outline:2px solid var(--brand); outline-offset:2px}
+.summary-filter {border:1px solid transparent; border-radius:6px; padding:3px 6px; margin:-3px -6px; background:transparent; color:var(--text); text-align:left; font-size:12px}
+.summary-filter[aria-pressed="true"],.summary-filter[aria-pressed="true"]:hover {color:var(--brand-hover); background:var(--brand-soft); border-color:var(--hover-border)}
+.scroll {overflow:auto; min-width:0; border-radius:9px 9px 0 0}
+.scroll:focus-visible {outline-offset:-2px}
+table {border-collapse:collapse; width:100%}
+th,td {text-align:left; padding:8px 12px; vertical-align:top; border-bottom:1px solid var(--divider)}
+th {background:var(--muted-surface); color:var(--body); font-size:11px; line-height:1.35; font-weight:700; white-space:nowrap}
+tbody tr:last-child td {border-bottom:0}
+tbody tr:hover td {background:var(--hover-surface)}
+td.num,th.num {text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums}
+.summary {min-width:510px}
+.summary th:first-child {width:23%}
+.summary th:nth-child(2) {width:10%}
+td.basis {color:var(--body)}
+#detail {min-width:990px}
+#detail td:nth-child(3),#detail td:nth-child(4) {white-space:nowrap}
+#detail td:nth-child(2) {min-width:150px; font-weight:600}
+#detail td:nth-child(8) {min-width:112px}
+#detail td:nth-child(9) {width:29%; overflow-wrap:anywhere}
+.status-label {display:inline-block; border-radius:999px; padding:2px 8px; background:var(--neutral-soft); color:var(--neutral); font-size:10px; line-height:1.4; font-weight:600}
+#detail details {margin-top:4px; color:var(--body); font-size:11px}
+#detail summary {width:fit-content; cursor:pointer; color:var(--neutral)}
+#detail summary:hover {color:var(--brand-hover)}
+.pager {display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap; border-top:1px solid var(--divider); padding:8px 12px}
+#result-count {margin-right:4px; color:var(--body); font-variant-numeric:tabular-nums}
+.note {border-top:1px solid var(--divider); padding:8px 12px; color:var(--body); font-size:10px; line-height:1.4}
+.empty {padding:24px; text-align:center; color:var(--muted)}
+::-webkit-scrollbar {width:8px;height:8px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner {background:#f5f6f8}
+::-webkit-scrollbar-thumb {background:#b9bec7;border:2px solid #f5f6f8;border-radius:999px}
+::-webkit-scrollbar-thumb:hover {background:#a0a4ac}
+::-webkit-scrollbar-button {display:none;width:0;height:0}
+@media (max-width:750px) {
+  main {padding:16px 12px 28px}
+  .metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .metric dd {font-size:23px}
+  .bar {grid-template-columns:minmax(0,1fr);align-items:start}
+  #query {flex:1 1 176px;width:176px}
+  .summary {min-width:0}
+  .summary th:first-child {width:114px;white-space:normal}
+  .summary th:nth-child(2) {width:50px}
+  .summary th,.summary td {padding-inline:8px}
+}
+</style></head>
+<body><main>
+<header class="report-header"><h1>大日期库存分析报告</h1><p class="report-meta">__REPORT_META__</p></header>
+<dl class="metrics">__METRICS__</dl>
+<section class="report-section" aria-labelledby="summary-title"><div class="bar"><div class="title-block"><h2 id="summary-title">责任方汇总</h2><p class="section-meta">__ROW_COUNT__ 条库存明细 · 点击责任方筛选下方列表</p></div></div><div class="panel">
+<div class="scroll" tabindex="0" role="region" aria-label="责任方汇总表"><table class="summary"><thead><tr><th>责任方</th><th class="num">条数</th><th>判定依据</th></tr></thead><tbody>__SUMMARY_ROWS__</tbody></table></div>
+<p class="note">每条明细最多计入一个责任方。候选线索需复核。 __COVERAGE__</p></div></section>
+<section class="report-section" aria-labelledby="detail-title"><div class="bar"><div class="title-block"><h2 id="detail-title">大日期产品列表</h2><p class="section-meta">按货龄降序 · 每条库存记录一行</p></div><div class="controls">
+<input id="query" type="search" aria-label="搜索产品、编码、批次、仓库或二级责任方" placeholder="搜索产品、批次或二级责任方">
+<div id="category-picker">
+  <select id="category" hidden><option value="">全部责任方</option></select>
+  <button id="category-trigger" type="button" class="selector-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="category-menu">
+    <span id="category-label">全部责任方</span><span class="selector-chevron" aria-hidden="true"></span>
+  </button>
+  <div id="category-menu" class="selector-menu" role="listbox" aria-label="责任方" hidden></div>
+</div></div></div>
+<div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="大日期产品列表明细"><table id="detail"><thead><tr><th class="num">序号</th><th>产品名称</th><th>产品编码</th><th>__BATCH_LABEL__</th><th>仓库</th><th class="num">货龄（天）</th><th class="num">现存量</th><th>责任方</th><th>分析原因／证据</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+<div class="pager"><span id="result-count" role="status"></span><button id="previous">上一页</button><button id="next">下一页</button></div>
+</div></section></main>
+<script type="application/json" id="report-data">__REPORT_DATA__</script>
+<script>
+const data = JSON.parse(document.querySelector('#report-data').textContent);
+const $ = id => document.getElementById(id);
+const query = $('query'), category = $('category'), table = $('rows');
+const previous = $('previous'), next = $('next'), count = $('result-count');
+const perPage = 50;
+let page = 1;
+for (const button of document.querySelectorAll('.summary-filter')) {
+  const value = button.dataset.category;
+  category.add(new Option(value, value));
+}
+const categoryPicker = $('category-picker'), categoryTrigger = $('category-trigger');
+const categoryMenu = $('category-menu'), categoryLabel = $('category-label');
+const categoryOptions = Array.from(category.options, source => {
+  const option = document.createElement('button');
+  option.type = 'button';
+  option.className = 'selector-option';
+  option.setAttribute('role', 'option');
+  option.tabIndex = -1;
+  option.textContent = source.text;
+  option.addEventListener('click', () => {
+    category.value = source.value;
+    closeCategory(true);
+    applyFilters();
+  });
+  return option;
+});
+categoryMenu.append(...categoryOptions);
+
+function syncCategory() {
+  categoryLabel.textContent = category.selectedOptions[0].text;
+  categoryTrigger.setAttribute('aria-label', '责任方：' + categoryLabel.textContent);
+  categoryOptions.forEach((option, index) => {
+    option.setAttribute('aria-selected', String(index === category.selectedIndex));
+  });
+}
+function positionCategory() {
+  const trigger = categoryTrigger.getBoundingClientRect();
+  const viewport = document.documentElement;
+  if (trigger.bottom <= 0 || trigger.top >= viewport.clientHeight) {
+    closeCategory(false);
+    return;
+  }
+  const inset = 8, gap = 7;
+  const width = Math.min(Math.max(trigger.width, 176), viewport.clientWidth - 2 * inset);
+  const left = Math.max(inset, Math.min(trigger.left, viewport.clientWidth - width - inset));
+  categoryMenu.style.width = width + 'px';
+  categoryMenu.style.left = left + 'px';
+  const preferred = Math.min(280, categoryMenu.scrollHeight + 2);
+  const below = viewport.clientHeight - trigger.bottom - gap - inset;
+  const above = trigger.top - gap - inset;
+  const opensAbove = below < preferred && above > below;
+  const height = Math.max(0, Math.min(preferred, opensAbove ? above : below));
+  categoryMenu.style.maxHeight = height + 'px';
+  categoryMenu.style.top = (opensAbove ? trigger.top - gap - height : trigger.bottom + gap) + 'px';
+}
+function openCategory() {
+  categoryMenu.hidden = false;
+  categoryTrigger.setAttribute('aria-expanded', 'true');
+  positionCategory();
+  if (!categoryMenu.hidden) categoryOptions[category.selectedIndex].focus({preventScroll:true});
+}
+function closeCategory(restoreFocus) {
+  categoryMenu.hidden = true;
+  categoryTrigger.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) categoryTrigger.focus({preventScroll:true});
+}
+categoryTrigger.addEventListener('click', () => {
+  if (categoryMenu.hidden) openCategory();
+  else closeCategory(false);
+});
+categoryTrigger.addEventListener('keydown', event => {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    openCategory();
+  }
+});
+categoryMenu.addEventListener('keydown', event => {
+  const index = categoryOptions.indexOf(event.target);
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeCategory(true);
+  } else if (['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
+    event.preventDefault();
+    const last = categoryOptions.length - 1;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? last
+      : Math.min(last, Math.max(0, index + (event.key === 'ArrowDown' ? 1 : -1)));
+    categoryOptions[next].focus({preventScroll:true});
+    categoryOptions[next].scrollIntoView({block:'nearest'});
+  }
+});
+categoryPicker.addEventListener('focusout', event => {
+  if (!categoryPicker.contains(event.relatedTarget)) closeCategory(false);
+});
+document.addEventListener('pointerdown', event => {
+  if (!categoryPicker.contains(event.target)) closeCategory(false);
+});
+window.addEventListener('resize', () => { if (!categoryMenu.hidden) positionCategory(); });
+window.addEventListener('scroll', event => {
+  if (!categoryMenu.hidden && event.target !== categoryMenu) positionCategory();
+}, true);
+function render() {
+  const term = query.value.trim().toLowerCase();
+  const matches = data.filter(row =>
+    (!category.value || row[7] === category.value) &&
+    (!term || [...row.slice(1,5), row[13]].some(value => value.toLowerCase().includes(term))));
+  const pages = Math.ceil(matches.length / perPage);
+  page = Math.min(Math.max(page, 1), Math.max(pages, 1));
+  const fragment = document.createDocumentFragment();
+  for (const item of matches.slice((page-1)*perPage,page*perPage)) {
+    const tr = document.createElement('tr');
+    for (const [index, value] of item.slice(0,9).entries()) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      if ([0,5,6].includes(index)) cell.classList.add('num');
+      if (index === 7 && value) {
+        const badge = document.createElement('span');
+        badge.className = 'status-label';
+        badge.textContent = value;
+        cell.replaceChildren(badge);
+        const responsibilityDetail = document.createElement('div');
+        responsibilityDetail.textContent = item[13];
+        cell.append(responsibilityDetail);
+        if (item[14]) {
+          const salesDetail = document.createElement('div');
+          salesDetail.textContent = item[14];
+          cell.append(salesDetail);
+        }
+        for (const line of item[15] ?? []) {
+          const warehouseDetail = document.createElement('div');
+          warehouseDetail.textContent = line;
+          cell.append(warehouseDetail);
+        }
+      }
+      if (index === 7 && !value) cell.textContent = '—';
+      if (index === 8) {
+        if (!item[7] || item[12] === '待复核（候选线索）') {
+          const status = document.createElement('div');
+          status.className = 'section-meta';
+          status.textContent = item[12];
+          cell.prepend(status);
+        }
+        const details = document.createElement('details');
+        const label = document.createElement('summary');
+        label.textContent = '记录与证据';
+        const evidence = document.createElement('div');
+        evidence.textContent = ['来源库存 ID '+item[9],item[10]?'问题编号 '+item[10]:'',item[11]].filter(Boolean).join(' · ');
+        details.append(label,evidence);
+        cell.append(details);
+      }
+      tr.append(cell);
+    }
+    fragment.append(tr);
+  }
+  if (!matches.length) {
+    const tr = document.createElement('tr'), td = document.createElement('td');
+    td.colSpan=9;
+    td.className='empty';
+    td.textContent='当前筛选无匹配记录';
+    tr.append(td);
+    fragment.append(tr);
+  }
+  table.replaceChildren(fragment);
+  count.textContent = '共 '+matches.length.toLocaleString('zh-CN')+' 条 · 第 '+(pages?page:0)+' / '+pages+' 页';
+  for (const button of document.querySelectorAll('.summary-filter')) {
+    button.setAttribute('aria-pressed', String(category.value === button.dataset.category));
+  }
+  syncCategory();
+  previous.disabled=page<=1;
+  next.disabled=page>=pages;
+}
+function applyFilters() { page=1; render(); }
+query.addEventListener('input',applyFilters);
+category.addEventListener('change',applyFilters);
+previous.addEventListener('click',()=>{page--;render();});
+next.addEventListener('click',()=>{page++;render();});
+for (const button of document.querySelectorAll('.summary-filter')) {
+  button.addEventListener('click',()=>{
+    category.value=button.dataset.category;
+    query.value='';
+    applyFilters();
+    $('detail-title').scrollIntoView({block:'start'});
+  });
+}
+render();
+</script></body></html>

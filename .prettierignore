@@ -41,3 +41,6 @@ business-resources/aps-client-profile/skills/
 business-resources/inventory-apsplan/skills/plan-operations-weekly-report/
 business-resources/inventory-apsplan/skills/answer-visualization/
 business-resources/inventory-apsplan/skills/order-satisfaction-analysis/
+
+business-resources/aged-inventory/skills/
+business-resources/aged-inventory/agents/
