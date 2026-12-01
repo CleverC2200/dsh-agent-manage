@@ -24,6 +24,10 @@
   ],
   "manifests": [
     {
+      "path": "business-resources/aged-inventory/SOURCE.json",
+      "root": "business-resources/aged-inventory"
+    },
+    {
       "path": "tests/fixtures/company-forecast-original/provenance.json",
       "root": "tests/fixtures/company-forecast-original"
     },
