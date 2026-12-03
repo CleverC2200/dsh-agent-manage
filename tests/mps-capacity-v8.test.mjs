@@ -102,6 +102,22 @@ test('共享隧道按resourceUsage的小数份额计需求一次，未排产部�
   assert.equal(category.unallocatedPieces.value, 220)
 })
 
+test('单大类产能只计所选月份可用的隧道', () => {
+  const input = sample()
+  input.planCandidates.push({ base: '甲', code: 'B', resourceId: 'OTHER', month: '2027-01' })
+  const report = buildCapacityReport(input, solveMpsPlan(input))
+  assert.deepEqual(
+    ['2026-12', '2027-01'].map(month => {
+      const scope = selectCapacityScope(report, { month, category: '饺子' })
+      return [month, scope.capacity, scope.lines.map(row => row.resourceId)]
+    }),
+    [
+      ['2026-12', 24, ['T']],
+      ['2027-01', 264, ['T', 'OTHER']]
+    ]
+  )
+})
+
 test('同物理隧道按基地车间编号去重，负结余保留且ODM需求不混入内部件数', () => {
   const input = sample()
   input.resources.push({ ...input.resources[0], id: 'ALIAS' })
