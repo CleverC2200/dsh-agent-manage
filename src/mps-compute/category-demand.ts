@@ -20,7 +20,7 @@ export interface MpsCategoryDemandInput {
   }[]
   checks: { month: string; category: string; actual: MpsQuantity; plan: MpsQuantity; complete: boolean }[]
   annual: { month: string; category: string; quantity: MpsQuantity }[]
-  festivalMonths?: string[]
+  festivalPeriods?: { month: string; category: string }[]
 }
 
 const offset = (month: string, amount: number) => {
@@ -206,7 +206,7 @@ export function computeMpsCategoryDemand(input: MpsCategoryDemandInput) {
       const submissions = input.submissions.filter(row => row.category === category && row.month === month)
       const salesSubmission = index === 0 && submissions.length === 1 ? (submissions[0]?.quantity ?? null) : null
       const salesCorrected = index === 0 ? multiply(salesSubmission, basis.achievementRate) : null
-      if (index < 2 || input.festivalMonths?.includes(month)) {
+      if (index < 2 || input.festivalPeriods?.some(period => period.month === month && period.category === category)) {
         chain = factors?.mom ?? null
       } else {
         const amount = (period: string) => {
@@ -229,7 +229,7 @@ export function computeMpsCategoryDemand(input: MpsCategoryDemandInput) {
       return {
         category,
         month,
-        mom: index < 2 || input.festivalMonths?.includes(month) ? (factors?.mom ?? null) : null,
+        mom: index < 2 || input.festivalPeriods?.some(period => period.month === month && period.category === category) ? (factors?.mom ?? null) : null,
         chain,
         momMethod,
         share: factors?.share ?? null,
