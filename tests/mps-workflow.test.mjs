@@ -2545,3 +2545,26 @@ test('V5产能和业务报告年度量只汇总入池基地SKU，池外同物料
   assert.equal(report.annualTotals.find(row => row.month === '2026-12' && row.base === '全国').demand.value, 3)
   assert.ok(report.productDetails.every(row => row.base === '甲' && ['A', 'B'].includes(row.code)))
 })
+
+test('全国SKU按有效占比分配，基地SKU修改回算全国，再次全国修改重新分配各基地', () => {
+  const sample = input()
+  sample.products[1].code = 'A'
+  sample.report[1].code = 'A'
+  sample.history[1].code = 'A'
+  sample.products.push({ ...sample.products[0], code: 'B' })
+  sample.report.push({ month: '2026-12', base: '甲', code: 'B', quantity: 100 })
+  sample.history.push({ month: '2026-12', base: '甲', code: 'B', quantity: 100 })
+  const national = { kind: 'national-sku', month: '2026-12', category: '点心', group: '包点', code: 'A', quantity: 100 }
+  const base = { ...national, kind: 'base-sku', base: '甲', quantity: 60 }
+  const read = () => {
+    const result = computeMpsWorkflow(sample)
+    assert.deepEqual(result.adjustmentIssues, [])
+    return result.rows.filter(row => row.month === '2026-12' && row.code === 'A').map(row => Math.round(row.demand))
+  }
+  sample.adjustments = { quantities: [national] }
+  assert.deepEqual(read(), [45, 55])
+  sample.adjustments.quantities.push(base)
+  assert.deepEqual(read(), [60, 55])
+  sample.adjustments.quantities = [base, { ...national, quantity: 200 }]
+  assert.deepEqual(read(), [90, 110])
+})
