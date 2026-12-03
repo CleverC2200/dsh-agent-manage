@@ -489,7 +489,9 @@ export function selectCapacityScope(
   scope: { month: string; base?: string; workshop?: string; line?: string; resourceId?: string; category?: string },
   level: 'category' | 'group' | 'sku' = 'category'
 ) {
-  const categoryIds = new Set(report.productDetails.filter(row => !row.odm && (!scope.category || row.category === scope.category)).flatMap(row => row.resourceIds))
+  const categoryIds = new Set(
+    report.productDetails.filter(row => row.month === scope.month && !row.odm && (!scope.category || row.category === scope.category)).flatMap(row => row.resourceIds)
+  )
   const lines = report.lines.filter(
     row =>
       row.month === scope.month &&
