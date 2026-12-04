@@ -9,6 +9,7 @@ export type MpsQuantityAdjustment = {
   | { kind: 'group-total'; group: string; base?: string }
   | { kind: 'group'; group: string }
   | { kind: 'sku'; group: string; code: string }
+  | { kind: 'national-sku'; group: string; code: string; base?: never }
   | { kind: 'base-sku'; group: string; code: string; base: string }
 )
 
@@ -18,7 +19,7 @@ export function adjustedQuantities(rows: MpsWorkflowRow[], edits: MpsQuantityAdj
   for (const edit of edits) {
     if (edit.kind === 'group' || edit.kind === 'sku') continue
     const group = 'group' in edit ? edit.group : undefined
-    const code = edit.kind === 'base-sku' ? edit.code : undefined
+    const code = ['base-sku', 'national-sku'].includes(edit.kind) && 'code' in edit ? edit.code : undefined
     const id = JSON.stringify([edit.kind, edit.base, group, code])
     if (!Number.isFinite(edit.quantity) || edit.quantity < 0 || edit.quantity > Number.MAX_SAFE_INTEGER || used.has(id)) return null
     used.add(id)
