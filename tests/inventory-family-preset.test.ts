@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { inventoryFamilyHarness, inventoryRoleInput, inventoryRoles } from './inventory-family-harness.js'
 import { agentOn, completion, history, presetHarness, record, turn } from './core-preset-harness.js'
@@ -30,7 +32,9 @@ it.each(inventoryRoles)('$name keeps the actual standard tools through GEA hooks
   expect(f.ctx.agentPresets.serviceFor(f.agent, 'compaction')?.constructor.name).toBe(baseline.ctx.agentPresets.serviceFor(reference, 'compaction')?.constructor.name)
   expect(f.ctx.agentPresets.serviceFor(f.agent, 'toolResultPruner')?.constructor.name).toBe(baseline.ctx.agentPresets.serviceFor(reference, 'toolResultPruner')?.constructor.name)
   for (const name of role.skills) expect(await f.ctx.skills.get(name, { scope: f.agent, cwd: f.home })).toMatchObject({ name })
+  const { persona } = JSON.parse(await readFile(join(f.resource.root, f.resource.prompt), 'utf8'))
   expect(JSON.stringify(requests.at(-1)?.messages)).toContain(role.persona)
+  expect(requests.at(-1)?.messages.some(message => message.content.some(block => block.text?.includes(persona)))).toBe(true)
   expect(f.agent.session.snapshotEvents().map(row => row.type)).toContain('compaction/summary')
   expect(requests.at(-1)?.messages.some(message => message.content.some(block => block.text?.includes('CHECKPOINT: preserve original task')))).toBe(true)
   const compact = await f.ctx.commands.execute(f.agent, '/compact', [], new AbortController().signal)
