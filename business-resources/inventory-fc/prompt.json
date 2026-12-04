@@ -17,8 +17,5 @@
     "branch-shortage-monitoring",
     "branch-upstream-base-availability"
   ],
-  "pageAgents": [
-    "gea-html-inventory-fc",
-    "gea-html-inventory-qll"
-  ]
+  "pageAgents": ["gea-html-inventory-fc", "gea-html-inventory-qll"]
 }
