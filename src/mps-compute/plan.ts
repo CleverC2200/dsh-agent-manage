@@ -119,10 +119,11 @@ export function solveMpsPlan(input: MpsPlanInput) {
     return values.length === 1 && finite(values[0].tonsPerPiece) && values[0].tonsPerPiece > 0 ? values[0].tonsPerPiece : null
   }
   const odmCodes = new Set([...(input.odmProductCodes ?? []), ...(input.odmSupplies ?? []).map(row => row.code), ...(input.odmConflicts ?? []).map(row => row.code)])
+  const internalCodes = new Set(candidates.map(row => row.code))
   const rows = reference.rows.map(source => {
     const row = plannedRow(source)
     if (row.delisted) row.projectedClosing = null
-    if (odmCodes.has(row.code)) {
+    if (odmCodes.has(row.code) && !internalCodes.has(row.code)) {
       row.supplyMode = 'odm'
       row.mainPlan = 0
       row.scheduledTons = 0
@@ -217,13 +218,14 @@ export function solveMpsPlan(input: MpsPlanInput) {
     const eligible = new Map<string, string[]>()
     const remote = new Map<string, string[]>()
     const supplyPaths = new Map<string, Map<string, TransferRoute[]>>()
+    const odmOptions = new Map<string, { supplierId: string; base: string; path: TransferRoute[]; weight: number | null }>()
     for (const row of monthRows) {
       if (month !== input.context.month) {
         row.rawOpeningInventory = previous.get(rowKey(row.base, row.code))?.closingInventory ?? null
         row.openingInventory = row.rawOpeningInventory === null ? null : Math.max(0, row.rawOpeningInventory)
       }
       const stockAvailable = mpsAvailableInventory(row)
-      row.expectedShipment = mpsExpectedShipment(row, input.context.month, stockAvailable)
+      row.expectedShipment = mpsExpectedShipment(row)
       row.requiredProduction = row.automaticDemandStopped
         ? 0
         : finite(row.demand) && finite(row.targetInventory) && finite(stockAvailable)
@@ -254,10 +256,9 @@ export function solveMpsPlan(input: MpsPlanInput) {
         ...(!finite(row.openingInventory) ? ['缺前月实际结存'] : []),
         ...(!row.automaticDemandStopped && !finite(row.targetInventory) ? ['缺目标库存'] : []),
         ...(!finite(stockAvailable) && finite(row.openingInventory) ? ['既有入库或调拨计划缺项'] : []),
-        ...(row.automaticDemandStopped && !finite(row.expectedShipment) ? ['下市品发货参考或可用库存待补'] : []),
         ...resolved.evaluations.filter(entry => entry.month === month && entry.status === 'draft').map(entry => entry.reason)
       ]
-      if (row.supplyMode === 'odm') {
+      if (odmCodes.has(row.code)) {
         const enforcedAt = (base: string, kind: 'self-only' | 'transfer-limit') =>
           resolved.rules.filter(rule => rule.effect.kind === kind && (rule.strength === '硬' || rule.accepted) && ruleApplies(rule, { ...row, base }))
         const routeRows = routesByCode.get(row.code) ?? []
@@ -291,8 +292,7 @@ export function solveMpsPlan(input: MpsPlanInput) {
         const pathWeight =
           weight !== null && [supply?.base, ...path.flatMap(route => [route.from, route.to])].every(base => base && unitWeight(base, row.code) === weight) ? weight : null
         const needsTons = path.some(route => enforcedAt(route.to, 'transfer-limit').length)
-        row.planMissing = [
-          ...commonMissing,
+        const odmMissing = [
           ...(input.odmConflicts ?? []).filter(item => item.code === row.code).map(item => `ODM来源冲突：${item.reason}`),
           ...(row.requiredProduction !== 0 && !supply ? (constraints.length ? [...new Set(constraints)] : ['无有效ODM收货或调拨路径']) : []),
           ...(new Set(options.map(item => item.supplierId)).size > 1 ? ['ODM供方不唯一，需确认供应分配'] : []),
@@ -303,19 +303,11 @@ export function solveMpsPlan(input: MpsPlanInput) {
           ...pendingAt(row.base).map(entry => entry.reason),
           ...enforcedAt(row.base, 'self-only').map(rule => `ODM外部供应不满足约束「${rule.description}」`)
         ]
-        if (!row.planMissing.length && supply && (row.requiredProduction ?? 0) > 0)
-          odmArrivals.push({
-            month,
-            supplierId: supply.supplierId,
-            base: supply.base,
-            demandBase: row.base,
-            code: row.code,
-            rowId: row.id,
-            quantity: row.requiredProduction ?? 0,
-            tons: pathWeight === null ? null : (row.requiredProduction ?? 0) * pathWeight,
-            path
-          })
-        continue
+        if (!odmMissing.length && supply) odmOptions.set(row.id, { ...supply, weight: pathWeight })
+        if (row.supplyMode === 'odm') {
+          row.planMissing = [...commonMissing, ...odmMissing]
+          continue
+        }
       }
       const matchingRoutes = (routesByCode.get(row.code) ?? []).filter(
         route => weight !== null && unitWeight(route.from, row.code) === weight && unitWeight(route.to, row.code) === weight
@@ -361,7 +353,7 @@ export function solveMpsPlan(input: MpsPlanInput) {
         ...commonMissing,
         ...(row.requiredProduction !== 0 && weight === null ? ['缺唯一有效件吨系数'] : []),
         ...(row.requiredProductionTons !== null && !finite(row.requiredProductionTons) ? ['生产吨数超出有效范围'] : []),
-        ...(row.requiredProduction !== 0 && !own.length && !other.length && !routePending.length ? ['无有效产线承接关系或生产日历'] : []),
+        ...(row.requiredProduction !== 0 && !own.length && !other.length && !routePending.length && !odmOptions.has(row.id) ? ['无有效产线承接关系或生产日历'] : []),
         ...(row.requiredProduction !== 0 && (own.length || other.length) && !ownReady.length && !otherReady.length
           ? [blockedByDelistedSupplier ? '供应基地SKU已下市，停止自动补货生产' : '缺有效成型机台账、月度批准分配或生产日历']
           : []),
@@ -421,23 +413,6 @@ export function solveMpsPlan(input: MpsPlanInput) {
         path: resource.base === row.base ? [] : (supplyPaths.get(row.id)?.get(resource.base) ?? [])
       })
     }
-    for (const rule of resolved.rules) {
-      if (rule.effect.kind !== 'transfer-limit' || (rule.strength !== '硬' && !rule.accepted)) continue
-      const applicable = [...allocations, ...odmArrivals]
-        .filter(item => item.month === month)
-        .map(item => ({
-          item,
-          legs: item.path.filter(route => monthRows.some(row => row.id === item.rowId && ruleApplies(rule, { ...row, base: route.to }))).length
-        }))
-        .filter(row => row.legs > 0)
-      const total = applicable.reduce((sum, row) => sum + (row.item.tons ?? 0) * row.legs, 0)
-      if (total > rule.effect.value)
-        applicable.forEach(({ item: row }) => {
-          const ratio = rule.effect.kind === 'transfer-limit' ? rule.effect.value / total : 0
-          if (row.tons !== null) row.tons *= ratio * (1 - 1e-12)
-          row.quantity *= ratio * (1 - 1e-12)
-        })
-    }
     for (const resource of monthResources) {
       const assigned = allocations.filter(row => row.month === month && row.resourceUsage.some(item => item.resourceId === resource.resourceId))
       const usedTons = (row: (typeof allocations)[number]) =>
@@ -450,6 +425,54 @@ export function solveMpsPlan(input: MpsPlanInput) {
           row.quantity *= ratio
         })
     }
+    const regularForMonth = allocations.filter(row => row.month === month)
+    type TransferAllocation = Pick<(typeof odmArrivals)[number], 'rowId' | 'path' | 'tons' | 'quantity'>
+    const limitTransfers = (items: TransferAllocation[], reserved: TransferAllocation[]) => {
+      for (const rule of resolved.rules) {
+        if (rule.effect.kind !== 'transfer-limit' || (rule.strength !== '硬' && !rule.accepted)) continue
+        const usage = (rows: TransferAllocation[]) =>
+          rows
+            .map(item => ({
+              item,
+              tons: (item.tons ?? 0) * item.path.filter(route => monthRows.some(row => row.id === item.rowId && ruleApplies(rule, { ...row, base: route.to }))).length
+            }))
+            .filter(row => row.tons > 0)
+        const used = usage(reserved).reduce((sum, row) => sum + row.tons, 0)
+        const available = Math.max(0, rule.effect.value - used)
+        const applicable = usage(items)
+        const total = applicable.reduce((sum, row) => sum + row.tons, 0)
+        if (total <= available) continue
+        const ratio = (available / total) * (1 - 1e-12)
+        for (const { item } of applicable) {
+          if (item.tons !== null) item.tons *= ratio
+          item.quantity *= ratio
+        }
+      }
+    }
+    limitTransfers(regularForMonth, [])
+    const regularByRow = Map.groupBy(regularForMonth, row => row.rowId)
+    for (const row of monthRows) {
+      const supply = odmOptions.get(row.id)
+      if (!supply || row.planMissing.length || row.requiredProduction === null) continue
+      const regular = (regularByRow.get(row.id) ?? []).reduce((sum, item) => sum + item.quantity, 0)
+      const quantity = Math.max(0, row.requiredProduction - regular)
+      if (quantity <= Math.max(1, row.requiredProduction) * 1e-8) continue
+      odmArrivals.push({
+        month,
+        supplierId: supply.supplierId,
+        base: supply.base,
+        demandBase: row.base,
+        code: row.code,
+        rowId: row.id,
+        quantity,
+        tons: supply.weight === null ? null : quantity * supply.weight,
+        path: supply.path
+      })
+    }
+    limitTransfers(
+      odmArrivals.filter(row => row.month === month),
+      regularForMonth
+    )
     for (const resource of monthResources) {
       resource.scheduledTons = allocations
         .filter(row => row.month === month)
@@ -539,7 +562,7 @@ export function solveMpsPlan(input: MpsPlanInput) {
     })
     for (const source of supplyReference.rows.filter(row => productionKeys.has(JSON.stringify([row.month, row.base, row.code])))) {
       const row = plannedRow(source)
-      row.supplyMode = odmCodes.has(row.code) ? 'odm' : 'internal'
+      row.supplyMode = odmCodes.has(row.code) && !internalCodes.has(row.code) ? 'odm' : 'internal'
       if (row.supplyMode === 'odm') row.scheduledTons = 0
       const receipts = odmArrivals.filter(item => item.month === row.month && item.base === row.base && item.code === row.code)
       row.odmArrival = receipts.reduce((sum, item) => sum + item.quantity, 0)

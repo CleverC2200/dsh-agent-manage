@@ -35,7 +35,7 @@ test('下市品从评估当月停止自动新增需求与补货，缺周转及�
   }
 })
 
-test('当月沿用原拆分发货参考，后续直接日均乘自然日限库存，已有入库在途调拨继续入账', () => {
+test('下市品各月发货用0，已有入库在途调拨继续入账', () => {
   const sample = input()
   sample.categoryDemand.forEach(row => {
     row.quantity = 10
@@ -49,21 +49,22 @@ test('当月沿用原拆分发货参考，后续直接日均乘自然日限库�
     const rows = calculate(sample).rows
     assert.deepEqual(
       rows.map(row => row.expectedShipment),
-      [10, 50, 15]
+      [0, 0, 0]
     )
     assert.deepEqual(
       rows.map(row => row.openingInventory),
-      [50, 50, 0]
+      [50, 60, 60]
     )
     assert.deepEqual(
       rows.map(row => row.projectedClosing),
-      [50, 0, 0]
+      [60, 60, 75]
     )
     assert.deepEqual(
       rows.map(row => row.requiredProduction),
       [0, 0, 0]
     )
     assert.equal(rows[1].dailyShipment, 2)
+    assert.equal(rows[1].dailyShipmentCalculation, 0)
     if (calculate === solveMpsPlan) {
       assert.deepEqual(
         rows.map(row => row.mainPlan),
@@ -81,7 +82,7 @@ test('当月沿用原拆分发货参考，后续直接日均乘自然日限库�
   }
 })
 
-test('下市品日均缺失仅计算补0，缺库存或当月发货依据仍待补', () => {
+test('下市品发货依据缺失仍用0，缺库存保留待补', () => {
   const sample = input()
   sample.delistedProducts[0] = { base: '甲', code: 'A', dailyShipment: null, dailyShipmentIssue: '库存日报读取失败：访问拒绝' }
   sample.categoryDemand.forEach(row => {
@@ -91,7 +92,7 @@ test('下市品日均缺失仅计算补0，缺库存或当月发货依据仍待�
     const result = calculate(sample)
     assert.deepEqual(
       result.rows.map(row => row.projectedClosing),
-      [40, 40, 40]
+      [50, 50, 50]
     )
     assert.equal(result.rows[1].dailyShipment, null)
     assert.equal(result.rows[1].dailyShipmentCalculation, 0)
@@ -103,7 +104,7 @@ test('下市品日均缺失仅计算补0，缺库存或当月发货依据仍待�
     missingReference.categoryDemand.forEach(row => {
       row.quantity = null
     })
-    assert.equal(calculate(missingReference).rows[0].projectedClosing, null)
+    assert.equal(calculate(missingReference).rows[0].projectedClosing, 50)
   }
 })
 
@@ -132,7 +133,7 @@ test('下市基地SKU也不为其他基地自动新增生产，其他基地的�
   assert.equal(result.allocations.length, 0)
   assert.ok(result.rows.filter(row => row.base === '乙').every(row => row.planMissing.some(reason => /供应基地SKU已下市/.test(reason))))
   assert.ok(result.rows.filter(row => row.base === '乙').every(row => row.demand === 100))
-  assert.equal(result.rows.find(row => row.base === '甲' && row.month === '2026-11').expectedShipment, 50)
+  assert.equal(result.rows.find(row => row.base === '甲' && row.month === '2026-11').expectedShipment, 0)
 })
 
 test('下市品退出提报与历史分母，两个有效SKU承接全部需求和第四月参考', () => {
@@ -158,7 +159,8 @@ test('下市品退出提报与历史分母，两个有效SKU承接全部需求�
     assert.deepEqual(demands(rows), [0, 42.5, 57.5])
     assert.equal(result.categoryRows.find(row => row.month === month).quantity, 100)
   }
-  assert.equal(result.rows[0].expectedShipment, 45)
+  assert.equal(result.rows[0].shipmentReference, 45)
+  assert.equal(result.rows[0].expectedShipment, 0)
   assert.equal(result.rows[1].reportLayers.categoryQuantity, 50)
   assert.equal(result.rows[1].historyLayers.categoryQuantity, 60)
 
@@ -168,12 +170,13 @@ test('下市品退出提报与历史分母，两个有效SKU承接全部需求�
 
   sample.adjustments = { quantities: [{ kind: 'base-sku', month: '2026-11', category: '点心', base: '甲', group: '组', code: 'A', quantity: 8 }] }
   const adjusted = computeMpsWorkflow(sample)
-  assert.deepEqual(demands(adjusted.rows.slice(0, 3)), [8, 42.5, 57.5])
-  assert.equal(adjusted.categoryRows[0].quantity, 108)
-  assert.equal(adjusted.rows[0].expectedShipment, 8)
+  assert.deepEqual(demands(adjusted.rows.slice(0, 3)), [0, 42.5, 57.5])
+  assert.equal(adjusted.categoryRows[0].quantity, 100)
+  assert.equal(adjusted.rows[0].expectedShipment, 0)
+  assert.equal(sample.adjustments.quantities[0].quantity, 8)
 })
 
-test('后续自然月用库存来源日均2而非当月发货参考10推导日均', () => {
+test('下市品当月和后续自然月保留正数依据，库存试算不扣减发货', () => {
   const sample = input()
   sample.openingInventory[0].quantity = 300
   sample.categoryDemand.forEach(row => {
@@ -183,11 +186,11 @@ test('后续自然月用库存来源日均2而非当月发货参考10推导日�
     const rows = calculate(sample).rows
     assert.deepEqual(
       rows.map(row => row.expectedShipment),
-      [10, 62, 62]
+      [0, 0, 0]
     )
     assert.deepEqual(
       rows.map(row => row.projectedClosing),
-      [290, 228, 166]
+      [300, 300, 300]
     )
   }
 })

@@ -74,7 +74,7 @@ test('缺失或失败月份先报来源异常，不能用补0分类新品，最�
   const row = computeMpsWorkflow(input).rows[0]
   assert.equal(row.historyQuantity, 0)
   assert.equal(row.historyShare, 0)
-  assert.equal(row.demand, null)
+  assert.equal(row.demand, 60)
   assert.match(row.missing.historyShare.join('；'), /没有合格/)
 })
 

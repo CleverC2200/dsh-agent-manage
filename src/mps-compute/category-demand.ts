@@ -60,48 +60,12 @@ export function computeMpsCategoryDemand(input: MpsCategoryDemandInput) {
     reason: string
     handling: string
   }[] = []
-  const resolveGrowth = (
-    category: string,
-    month: string,
-    metric: string,
-    current: MpsQuantity,
-    previous: MpsQuantity,
-    previousAmounts?: (period: string) => [MpsQuantity, MpsQuantity]
-  ) => {
+  const resolveGrowth = (category: string, month: string, metric: string, current: MpsQuantity, previous: MpsQuantity) => {
     const ratio = divide(current, previous)
     if (current === null || previous === null) return ratio
     const rawRate = previous === 0 ? null : safe((current - previous) / previous)
     const reason = growthAnomaly(rawRate, previous)
     if (!reason) return ratio
-    const candidates = previousAmounts
-      ? Array.from({ length: 6 }, (_, index) => {
-          const period = offset(month, -1 - index)
-          const [amount, base] = previousAmounts(period)
-          const value = divide(amount, base)
-          return value !== null && !growthAnomaly(value - 1, base) ? { period, ratio: value } : null
-        })
-      : []
-    const bothZero = current === 0 && previous === 0
-    const recent = candidates.slice(0, 3).filter(entry => entry !== null)
-    const available = candidates.filter(entry => entry !== null)
-    const samples = recent.length === 3 ? recent : bothZero ? available : available.slice(0, 3)
-    const fallback = samples.length >= 3 ? divide(sum(samples.map(entry => entry.ratio)), samples.length) : null
-    const direction = Math.sign(rawRate ?? current)
-    const usedRate = previousAmounts ? (fallback !== null ? fallback - 1 : direction ? direction * growthLimit : null) : null
-    const appliedRatio = usedRate === null ? (previousAmounts && bothZero ? 0 : null) : Math.max(0, usedRate + 1)
-    const handling = !previousAmounts
-      ? '保留源值供核对'
-      : fallback === null
-        ? usedRate === null
-          ? bothZero
-            ? `基期和本期均为0，前六个月仅${samples.length}条有效环比，环比法预测量取0`
-            : `前六个月仅${samples.length}条有效环比，且无增长方向，保留待核`
-          : `前六个月仅${samples.length}条有效环比，使用同方向界限`
-        : recent.length === 3
-          ? '使用前三个月有效环比均值'
-          : bothZero
-            ? '使用前六个月全部有效环比均值'
-            : '扩展到前六个月，使用最近三条有效环比均值'
     growthAnomalies.push({
       category,
       month,
@@ -109,13 +73,13 @@ export function computeMpsCategoryDemand(input: MpsCategoryDemandInput) {
       quantity: current,
       denominator: previous,
       rawRate,
-      usedRate,
-      appliedRatio,
-      samples: fallback === null ? [] : samples.map(entry => entry.period),
+      usedRate: 0,
+      appliedRatio: 1,
+      samples: [],
       reason,
-      handling: usedRate !== null && usedRate < -1 ? `${handling}，环比法预测量下限为0` : handling
+      handling: '保留原始异常，试算倍率用1'
     })
-    return previousAmounts ? appliedRatio : ratio
+    return 1
   }
   const end = offset(input.month, input.pull === 'monthly' ? -2 : -1)
   const recent = [-2, -1, 0].map(amount => offset(end, amount))
@@ -131,10 +95,6 @@ export function computeMpsCategoryDemand(input: MpsCategoryDemandInput) {
       priorYearQuantity: complete ? sum(rows.map(row => row.priorYearQuantity)) : null,
       annualQuantity: complete && annual.length === 1 && rows.every(row => row.fiscalYear) && new Set(rows.map(row => row.fiscalYear)).size === 1 ? (annual[0] ?? null) : null
     })
-  }
-  const historyMonthAmounts = (category: string, month: string): [MpsQuantity, MpsQuantity] => {
-    const period = periods.get(periodKey(category, month))
-    return [period?.quantity ?? null, period?.priorMonthQuantity ?? null]
   }
   const historical = categories.flatMap(category =>
     Array.from({ length: 8 }, (_, index) => {
@@ -154,7 +114,7 @@ export function computeMpsCategoryDemand(input: MpsCategoryDemandInput) {
         ]
         const ratio = resolveGrowth(category, period, '同比', quantity, priorYearQuantity)
         const priorMonthQuantity = amounts?.priorMonthQuantity ?? null
-        const mom = resolveGrowth(category, period, '历史环比', quantity, priorMonthQuantity, previous => historyMonthAmounts(category, previous))
+        const mom = resolveGrowth(category, period, '历史环比', quantity, priorMonthQuantity)
         if (ratio === null && !excludedReasons.length) excludedReasons.push('同比比值超出有效范围')
         return {
           month: period,
@@ -214,7 +174,7 @@ export function computeMpsCategoryDemand(input: MpsCategoryDemandInput) {
           return values.length === 1 ? (values[0]?.quantity ?? null) : null
         }
         const annualAmounts = (period: string): [MpsQuantity, MpsQuantity] => [amount(period), amount(offset(period, -1))]
-        chain = resolveGrowth(category, month, '年度计划环比', ...annualAmounts(month), annualAmounts)
+        chain = resolveGrowth(category, month, '年度计划环比', ...annualAmounts(month))
       }
       const momMethod = multiply(previousMom, chain)
       const shareMethod = multiply(basis.annualEstimate, factors?.share ?? null)

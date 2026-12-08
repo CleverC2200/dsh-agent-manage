@@ -10,7 +10,7 @@ import {
 import { applyHistoryZeroShares, historyClassification, type MpsHistoryAudit, type MpsHistoryPeriod } from './history.ts'
 import { historicalPool, mpsPoolExceptions } from './pool-exceptions.ts'
 import { adjustedQuantities, type MpsQuantityAdjustment } from './quantity-adjustments.ts'
-import { applyReportFallback, type MpsReportRatio } from './split-fallback.ts'
+import { applyReportFallback, splitSourceFallback, type MpsReportRatio } from './split-fallback.ts'
 export type { MpsQuantityAdjustment } from './quantity-adjustments.ts'
 export type MpsQuantity = number | null
 export const mpsCategories = ['饺子', '调理肉制品', '汤圆', '面点', '休闲', '馄饨', '粽子', '饼类']
@@ -157,6 +157,7 @@ export interface MpsWorkflowRow extends MpsProduct {
   existingTransferOut: MpsQuantity
   delisted: boolean
   automaticDemandStopped: boolean
+  delistedDemandAdjustment: MpsQuantity
   shipmentReference: MpsQuantity
   expectedShipment: MpsQuantity
   dailyShipment: MpsQuantity
@@ -180,7 +181,7 @@ export interface MpsWorkflowRow extends MpsProduct {
   historyLayers: MpsShareLayers
   layerMissing: string[]
   systemShare: MpsQuantity
-  splitBasis: 'report-history-average' | 'history-only-zero-report'
+  splitBasis: 'report-history-average' | 'history-only-zero-report' | 'scope-source-fallback'
   fallback: boolean
   coefficientFallback: string[]
   groupShare: MpsQuantity
@@ -258,15 +259,8 @@ export function mpsAvailableInventory(
       )
     : null
 }
-export function mpsExpectedShipment(
-  row: Pick<MpsWorkflowRow, 'automaticDemandStopped' | 'demand' | 'month' | 'shipmentReference' | 'dailyShipmentCalculation'>,
-  firstMonth: string,
-  available: MpsQuantity
-): MpsQuantity {
-  if (!row.automaticDemandStopped) return row.demand
-  if (row.month === firstMonth) return row.shipmentReference
-  const forecast = safe(row.dailyShipmentCalculation * daysInMonth(row.month))
-  return available !== null && forecast !== null ? Math.min(Math.max(0, available), forecast) : null
+export function mpsExpectedShipment(row: Pick<MpsWorkflowRow, 'automaticDemandStopped' | 'demand'>): MpsQuantity {
+  return row.automaticDemandStopped ? 0 : row.demand
 }
 
 export function computeMpsWorkflow(input: MpsWorkflowInput) {
@@ -343,8 +337,6 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
   )
   const catalogByCode = groupBy(input.products, row => row.code)
   const excludedSources: (MpsQuantityRow & { source: 'report' | 'history'; reason: string })[] = []
-  const unassignedReportCategories = new Set<string>()
-  const unassignedActiveReportCategories = new Set<string>()
   const unmatchedReportCategories = new Set<string>()
   const month = input.context.month
   const productDomain = monthlyProductIndexes.get(month)
@@ -359,13 +351,6 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       const categories = new Set((catalogByCode.get(fact.code) ?? []).map(product => product.category).filter(Boolean))
       const category = categories.size === 1 ? [...categories][0] : categories.size === 0 ? (fact.category ?? '') : ''
       unmatchedReportCategories.add(category)
-      if (!fact.base && fact.quantity !== 0) {
-        for (const product of productsByMonth.get(month) ?? []) {
-          if (product.code !== fact.code) continue
-          unassignedReportCategories.add(product.category)
-          if (!delistedIndex.has(key(product))) unassignedActiveReportCategories.add(product.category)
-        }
-      }
     }
   }
   const scopeIssues = [...unmatchedReportCategories].map(category => `${month} ${category || '分类未知'} 源明细不在当前产品明细范围，已单列且未参与占比`)
@@ -388,6 +373,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
         category,
         quantity: value,
         systemQuantity,
+        unallocatedQuantity: null as MpsQuantity,
         adjusted: value !== systemQuantity,
         missing: value === null ? ['缺大类需求，本月有效值不可用'] : []
       }
@@ -402,13 +388,20 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       adjustmentIssues.push(`${category.month} ${category.category} 数量调整拒绝：范围无有效SKU、拆分依据不完整、调整重复或数量无效`)
       return
     }
+    let updated = false
     for (const row of group) {
       const adjusted = quantities.get(row.id)
       if (adjusted === undefined) continue
+      if (row.delisted) {
+        row.delistedDemandAdjustment = adjusted
+        continue
+      }
       row.demand = adjusted
       row.quantityAdjusted = true
       row.missing.demand = []
+      updated = true
     }
+    if (!updated) return
     category.quantity = quantity(group.map(row => ({ quantity: row.demand })))
     category.adjusted = true
     category.missing = category.quantity === null ? ['基地SKU需求存在缺项，完整合计未知'] : []
@@ -499,11 +492,12 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
         existingTransferOut: movement('transferOut'),
         delisted: delistedIndex.has(key(product)),
         automaticDemandStopped: false,
+        delistedDemandAdjustment: null,
         shipmentReference: null,
         expectedShipment: null,
         dailyShipment: delisted?.dailyShipment ?? null,
-        dailyShipmentCalculation: validDaily ? (delisted.dailyShipment ?? 0) : 0,
-        dailyShipmentIssue: delisted ? (delisted.dailyShipmentIssue ?? (validDaily ? null : '截止日近30天日均发货缺失或无效，计算用值补0')) : null,
+        dailyShipmentCalculation: 0,
+        dailyShipmentIssue: delisted ? (delisted.dailyShipmentIssue ?? (validDaily ? null : '截止日近30天日均发货缺失或无效')) : null,
         id: JSON.stringify([month, product.base, product.group, product.code]),
         month,
         reportQuantity,
@@ -589,11 +583,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       }
     })
   )
-  const splitCategory = (
-    category: (typeof categoryRows)[number],
-    group: MpsWorkflowRow[],
-    options: { unassignedReport: boolean; reportRatios: MpsReportRatio[]; adjustmentIssues: string[] }
-  ) => {
+  const splitCategory = (category: (typeof categoryRows)[number], group: MpsWorkflowRow[], options: { reportRatios: MpsReportRatio[]; adjustmentIssues: string[] }) => {
     if (!group.length) return
     const materialGroups = groupBy(group, row => row.group)
     const skuGroups = new Map([...materialGroups].map(([name, entries]) => [name, groupBy(entries, row => row.code)]))
@@ -607,7 +597,8 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       const total = quantity(entries.map(row => ({ quantity: row[field] })))
       const issues = [
         ...input.sourceIssues[source],
-        ...(source === 'report' && options.unassignedReport ? ['当前产品的源数量缺基地，范围内分母不可确认'] : []),
+        ...(source === 'history' ? (input.historySourceIssues ?? []) : []),
+        ...(source === 'history' && ['partial', 'failed', 'unread'].includes(input.historySourceStatus ?? '') ? ['历史来源未完整读取'] : []),
         ...(identityMissing ? ['缺基地、物料组或产品分类，拆分范围不完整'] : []),
         ...(duplicate ? ['同基地SKU产品分类、替换关系或系数冲突'] : []),
         ...(total === null ? ['同大类明细数量不完整'] : [])
@@ -649,8 +640,10 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
         }
       }
     }
-    if (!duplicate && !identityMissing && !input.sourceIssues.report.length && !options.unassignedReport) applyReportFallback(group, options.reportRatios)
+    if (!duplicate && !identityMissing && !input.sourceIssues.report.length) applyReportFallback(group, options.reportRatios)
     applyHistoryZeroShares(materialGroups.values(), !input.historySourceIssues?.length && (input.historySourceStatus === undefined || input.historySourceStatus === 'ready'))
+    const canUseSourceFallback = !duplicate && !identityMissing && !(input.sourceIssues.report.length && input.sourceIssues.history.length)
+    const sourceFallback = canUseSourceFallback && (!zeroReportCategory || group.some(row => row.historyShare === null)) ? splitSourceFallback(group) : null
     for (const row of group) {
       if (zeroReportCategory) {
         row.reportShare = 0
@@ -671,6 +664,14 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
         : row.reportLayers.groupShare !== null && row.historyLayers.groupShare !== null
           ? (row.reportLayers.groupShare + row.historyLayers.groupShare) / 2
           : null
+      const fallback = sourceFallback?.get(row)
+      if (fallback) {
+        row.splitBasis = 'scope-source-fallback'
+        row.systemShare = fallback.share
+        row.share = fallback.share
+        row.groupShare = fallback.groupShare
+        if (fallback.share > 0) row.missing.share = []
+      }
       if ((zeroReportCategory ? [row.historyLayers] : [row.reportLayers, row.historyLayers]).some(layer => layer.skuShare === null || layer.baseShare === null))
         row.layerMissing = ['中间分母为0或来源不完整，分层连乘未定义；完整大类中的真实零数量仍保留零占比']
     }
@@ -705,7 +706,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       const weights = candidates.map(row => row.systemShare)
       const weightTotal = weights.length ? quantity(weights.map(value => ({ quantity: value }))) : 0
       if (candidates.length && (weightTotal === null || (weightTotal === 0 && residual !== 0))) valid = false
-      if (valid && residual !== null && weightTotal !== null) {
+      if ((!sourceFallback || edits.length) && valid && residual !== null && weightTotal !== null) {
         for (const row of fixed) row.share = edited.get(row.id) ?? row.systemShare
         candidates.forEach((row, index) => {
           row.share = weightTotal === 0 ? 0 : (Math.max(0, residual) * (weights[index] ?? 0)) / weightTotal
@@ -718,7 +719,8 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       row.systemDemand = category.systemQuantity === 0 ? 0 : category.systemQuantity !== null && row.systemShare !== null ? safe(category.systemQuantity * row.systemShare) : null
       if (row.demand === null && !row.missing.demand.length) row.missing.demand.push('需求超出可靠计算范围')
     }
-    if (category.quantity !== null && group.every(row => row.demand !== null)) {
+    const totalShare = quantity(group.map(row => ({ quantity: row.share })))
+    if (category.quantity !== null && totalShare !== null && Math.abs(totalShare - 1) <= 1e-8 && group.every(row => row.demand !== null)) {
       const last = group.findLast(row => row.fallback && row.share !== 0) ?? group.findLast(row => row.share !== 0) ?? group[group.length - 1]
       last.demand = safe(category.quantity - group.filter(row => row !== last).reduce((sum, row) => sum + (row.demand ?? 0), 0))
     }
@@ -730,7 +732,6 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
     if (delisted.length && category.month === input.context.month) {
       const referenceRows = members.map(row => ({ ...row, missing: { ...row.missing } }))
       splitCategory(category, referenceRows, {
-        unassignedReport: unassignedReportCategories.has(category.category) || unassignedReportCategories.has(''),
         reportRatios: input.reportRatios ?? [],
         adjustmentIssues: []
       })
@@ -741,7 +742,6 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       category,
       members.filter(row => !row.delisted),
       {
-        unassignedReport: unassignedActiveReportCategories.has(category.category) || unassignedActiveReportCategories.has(''),
         reportRatios: delisted.length ? [] : (input.reportRatios ?? []),
         adjustmentIssues
       }
@@ -786,20 +786,21 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
     if (!row.delisted || row.quantityAdjusted || row.month !== input.context.month) row.shipmentReference = row.demand
     if (!row.delisted) continue
     row.systemDemand = 0
-    row.automaticDemandStopped = !(row.quantityAdjusted && row.demand !== null && row.demand > 0)
-    if (row.automaticDemandStopped) {
-      row.demand = 0
-      row.missing.demand = []
-    }
+    row.automaticDemandStopped = true
+    row.demand = 0
+    row.missing.demand = []
   }
   for (const category of categoryRows) {
     const members = [...rows, ...referenceRows].filter(row => row.month === category.month && row.category === category.category)
-    if (members.some(row => row.delisted)) {
+    if (members.some(row => row.delisted) && (members.every(row => row.delisted) || members.some(row => row.quantityAdjusted))) {
       category.quantity = quantity(members.map(row => ({ quantity: row.demand })))
       category.systemQuantity = quantity(members.map(row => ({ quantity: row.systemDemand })))
       category.adjusted = true
       category.missing = category.quantity === null ? ['基地SKU需求存在缺项，完整合计未知'] : []
     }
+    const allocated = members.reduce((sum, row) => sum + (row.demand ?? 0), 0)
+    category.unallocatedQuantity = category.quantity === null ? null : Math.max(0, category.quantity - allocated)
+    if (category.unallocatedQuantity !== null && category.unallocatedQuantity > 1e-8) category.missing.push(`尚有${category.unallocatedQuantity}件大类需求未分配`)
     if (!category.adjusted) continue
     const group = [...rows, ...referenceRows].filter(row => row.month === category.month && row.category === category.category)
     for (const row of group) {
@@ -847,7 +848,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
     }
     row.missing.openingInventory = row.openingInventory === null ? ['缺上月结存或上月期末参考'] : []
     const available = mpsAvailableInventory(row)
-    row.expectedShipment = mpsExpectedShipment(row, input.context.month, available)
+    row.expectedShipment = mpsExpectedShipment(row)
     row.requiredProduction = row.automaticDemandStopped
       ? 0
       : row.demand !== null && row.targetInventory !== null && available !== null
@@ -998,7 +999,8 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
   }
   const demandScope = categoryRows.filter(category => months.slice(0, 3).includes(category.month))
   const categoryScopeIssues = demandScope.flatMap(category => {
-    if (rows.some(row => row.month === category.month && row.category === category.category)) return []
+    if (rows.some(row => row.month === category.month && row.category === category.category))
+      return (category.unallocatedQuantity ?? 0) > 1e-8 ? [`${category.month} ${category.category} 大类需求未全部分配`] : []
     if (category.quantity === null) return [`${category.month} ${category.category} 缺大类需求，完整生产吨数未知`]
     if (category.quantity > 0) return [`${category.month} ${category.category} 缺月度SKU域，大类需求未拆分`]
     return []

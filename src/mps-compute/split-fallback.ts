@@ -8,6 +8,52 @@ export type MpsReportRatio =
 const valid = (value: MpsQuantity): value is number => value !== null && Number.isFinite(value) && value >= 0
 const ratioKey = (row: MpsReportRatio) => JSON.stringify([row.kind, row.category, row.group, 'code' in row ? row.code : '', 'base' in row ? row.base : ''])
 
+const complete = (shares: MpsQuantity[]) =>
+  shares.every(value => valid(value) && value <= 1 + 1e-8) && Math.abs(shares.reduce<number>((sum, value) => sum + (value ?? 0), 0) - 1) <= 1e-8
+
+export function splitSourceFallback(rows: MpsWorkflowRow[]) {
+  const weights = new Map<MpsWorkflowRow, { share: number; groupShare: number }>()
+  type Layer = 'groupShare' | 'skuShare' | 'baseShare'
+  const partition = (branches: MpsWorkflowRow[][], layer: Layer, reportParent: number, historyParent: number) => {
+    const report = branches.map(([row]) => row.reportLayers[layer])
+    const history = branches.map(([row]) => row.historyLayers[layer])
+    const reportComplete = complete(report)
+    const historyComplete = complete(history)
+    return branches.map((branch, index) => {
+      const reportShare = reportComplete ? report[index] : historyComplete ? history[index] : null
+      const historyShare = historyComplete ? history[index] : reportComplete ? report[index] : null
+      return {
+        branch,
+        report: reportParent * (reportShare ?? 0),
+        history: historyParent * (historyShare ?? 0)
+      }
+    })
+  }
+  const reportShares = rows.map(row => row.reportShare)
+  const historyShares = rows.map(row => row.historyShare)
+  if (complete(reportShares) && complete(historyShares)) return null
+  const groups = [...Map.groupBy(rows, row => row.group).values()]
+  for (const group of partition(groups, 'groupShare', 0.5, 0.5)) {
+    const groupShare = group.report + group.history
+    const skus = [...Map.groupBy(group.branch, row => row.code).values()]
+    for (const sku of partition(skus, 'skuShare', group.report, group.history)) {
+      const bases = sku.branch.map(row => [row])
+      for (const base of partition(bases, 'baseShare', sku.report, sku.history)) {
+        weights.set(base.branch[0], { share: base.report + base.history, groupShare })
+      }
+    }
+  }
+  const fallback = complete(reportShares) ? reportShares : complete(historyShares) ? historyShares : null
+  if (fallback && ![...weights.values()].some(row => row.share > 0)) {
+    const byRow = new Map(rows.map((row, index) => [row, fallback[index] ?? 0]))
+    for (const group of groups) {
+      const groupShare = group.reduce((sum, row) => sum + (byRow.get(row) ?? 0), 0)
+      for (const row of group) weights.set(row, { share: byRow.get(row) ?? 0, groupShare })
+    }
+  }
+  return weights
+}
+
 export function applyReportFallback(rows: MpsWorkflowRow[], ratios: MpsReportRatio[]) {
   if (!ratios.length || !rows.some(row => valid(row.historyQuantity) && row.historyQuantity > 0) || rows.every(row => row.reportQuantity !== null)) return
   const index = new Map<string, MpsReportRatio[]>()
