@@ -20,49 +20,65 @@ function allocate(demands: FairDemand[], capacities: FairCapacity[], targets: nu
   }
   const capacityIndex = new Map(capacities.map((resource, index) => [resource.id, demands.length + 1 + index]))
   const sourceEdges = demands.map((demand, index) => add(0, index + 1, targets[index]))
-  const assignments = demands.flatMap((demand, index) =>
-    [...new Set(demand.resources)].flatMap(resourceId => {
+  const assignments = demands.flatMap((demand, index) => {
+    const eligible = [...new Set(demand.resources)].flatMap(resourceId => {
       const target = capacityIndex.get(resourceId)
-      return target === undefined ? [] : [{ demandId: demand.id, resourceId, edge: add(index + 1, target, demand.quantity) }]
+      return target === undefined ? [] : [{ resourceId, target }]
     })
-  )
+    return eligible.map(({ resourceId, target }) => ({
+      demandId: demand.id,
+      resourceId,
+      limit: targets[index],
+      edge: add(index + 1, target, targets[index] / eligible.length)
+    }))
+  })
   capacities.forEach((resource, index) => add(demands.length + 1 + index, sink, resource.quantity))
   const tolerance =
     Math.max(
       1,
       demands.reduce((sum, row) => sum + row.quantity, 0)
     ) * 1e-12
-  while (true) {
-    const level = Array<number>(graph.length).fill(-1)
-    level[0] = 0
-    const queue = [0]
-    for (let position = 0; position < queue.length; position++) {
-      for (const edge of graph[queue[position]]) {
-        if (edge.capacity > tolerance && level[edge.to] < 0) {
-          level[edge.to] = level[queue[position]] + 1
-          queue.push(edge.to)
+  const fill = () => {
+    while (true) {
+      const level = Array<number>(graph.length).fill(-1)
+      level[0] = 0
+      const queue = [0]
+      for (let position = 0; position < queue.length; position++) {
+        for (const edge of graph[queue[position]]) {
+          if (edge.capacity > tolerance && level[edge.to] < 0) {
+            level[edge.to] = level[queue[position]] + 1
+            queue.push(edge.to)
+          }
         }
       }
-    }
-    if (level[sink] < 0) break
-    const next = Array<number>(graph.length).fill(0)
-    const send = (node: number, amount: number): number => {
-      if (node === sink) return amount
-      for (; next[node] < graph[node].length; next[node]++) {
-        const edge = graph[node][next[node]]
-        if (edge.capacity <= tolerance || level[edge.to] !== level[node] + 1) continue
-        const pushed = send(edge.to, Math.min(amount, edge.capacity))
-        if (pushed > tolerance) {
-          edge.capacity -= pushed
-          graph[edge.to][edge.reverse].capacity += pushed
-          return pushed
+      if (level[sink] < 0) break
+      const next = Array<number>(graph.length).fill(0)
+      const send = (node: number, amount: number): number => {
+        if (node === sink) return amount
+        for (; next[node] < graph[node].length; next[node]++) {
+          const edge = graph[node][next[node]]
+          if (edge.capacity <= tolerance || level[edge.to] !== level[node] + 1) continue
+          const pushed = send(edge.to, Math.min(amount, edge.capacity))
+          if (pushed > tolerance) {
+            edge.capacity -= pushed
+            graph[edge.to][edge.reverse].capacity += pushed
+            return pushed
+          }
         }
+        return 0
       }
-      return 0
+      while (send(0, Number.MAX_SAFE_INTEGER) > tolerance) {
+        continue
+      }
     }
-    while (send(0, Number.MAX_SAFE_INTEGER) > tolerance) {
-      continue
+  }
+  fill()
+  if (sourceEdges.some(edge => edge.capacity > tolerance)) {
+    for (const { edge, limit } of assignments) {
+      edge.capacity += limit - edge.original
+      edge.original = limit
     }
+    fill()
   }
   const reachable = new Set([0])
   const queue = [0]

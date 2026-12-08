@@ -34,15 +34,25 @@ test('自身及替换品按同基地同财年合计历史，原始发货不改�
   assert.equal(computeMpsWorkflow(sample).rows.find(row => row.base === '甲').historyQuantity, 60)
 })
 
-test('部分需求缺失保留已知负荷和逐SKU原因，不把已知负荷当完整负荷', () => {
+test('部分提报需求缺失时使用完整历史拆分并计算负荷', () => {
   const sample = planInput()
   sample.report = sample.report.filter(row => row.code !== 'B')
   const report = buildCapacityReport(sample, solveMpsPlan(sample))
   const row = report.rccp.find(row => row.month === '2026-12')
-  assert.equal(row.load, null)
+  assert.equal(row.load, 2)
   assert.equal(row.knownLoad, row.demand.known / row.capacity)
   assert.ok(row.knownLoad > 0)
-  assert.ok(report.demandIssues.some(issue => issue.month === '2026-12' && issue.code === 'B' && issue.kind === '缺拆分依据'))
+  assert.ok(!report.demandIssues.some(issue => issue.month === '2026-12' && issue.code === 'B' && issue.kind === '缺拆分依据'))
+})
+
+test('两侧占比都缺失时保留大类未分配量并输出零SKU拆分', () => {
+  const sample = planInput()
+  sample.report = []
+  sample.history = []
+  const result = computeMpsWorkflow(sample)
+  assert.ok(result.rows.every(row => row.demand === 0))
+  assert.equal(result.categoryRows[0].unallocatedQuantity, result.categoryRows[0].quantity)
+  assert.equal(result.summary.requiredProductionTons, null)
 })
 
 test('年度需求无值按零参与利用率，仍能区分需补件吨系数和读取失败', () => {
@@ -528,10 +538,8 @@ test('ODM未知需求与库存保持待补，零需求和充足库存可输出�
   assert.equal(solveMpsPlan(sample).rows[0].closingInventory, null)
 })
 
-test('ODM不得消耗内部产线，自产硬规则、沿线路径和来源冲突明确保留', () => {
+test('ODM独立供给遵守自产硬规则、沿线路径和来源冲突', () => {
   const sample = odmInput()
-  sample.resources = [{ id: 'R', base: '甲', name: '内部线', kind: 'tunnel', dailyTons: 500 }]
-  sample.planCandidates = [{ base: '甲', code: 'A', resourceId: 'R' }]
   sample.constraints.rules.local = [{ id: 'self', description: '必须自产', strength: '硬', effect: { kind: 'self-only' } }]
   let result = solveMpsPlan(sample)
   assert.equal(result.allocations.length, 0)
@@ -546,6 +554,43 @@ test('ODM不得消耗内部产线，自产硬规则、沿线路径和来源冲�
   sample.odmSupplies[0].base = '收货'
   result = solveMpsPlan(sample)
   assert.ok(result.rows[0].planMissing.includes('无有效ODM收货或调拨路径'))
+})
+
+test('混合供给依次使用本地、可调拨常规产能和无月度上限的ODM', () => {
+  const sample = odmInput()
+  sample.constraints.safetyDays[0].days = 0
+  sample.openingInventory[0].quantity = 0
+  sample.resources = [
+    { id: 'local', base: '甲', name: '本地线', kind: 'tunnel', dailyTons: 6 },
+    { id: 'remote', base: '乙', name: '调拨线', kind: 'tunnel', dailyTons: 2 }
+  ]
+  sample.planCandidates = sample.resources.map(row => ({ base: row.base, code: 'A', resourceId: row.id }))
+  sample.unitWeights = ['甲', '乙'].map(base => ({ base, code: 'A', tonsPerPiece: 0.1 }))
+  sample.productionDays = ['甲', '乙'].map(base => ({ month: sample.context.month, base, days: 1 }))
+  sample.transferRoutes = [{ from: '乙', to: '甲', code: 'A' }]
+  const result = solveMpsPlan(sample)
+  const row = result.rows[0]
+  assert.equal(row.requiredProduction, 100)
+  assert.ok(Math.abs(row.mainPlan - 60) < 1e-6)
+  assert.ok(Math.abs(row.transferIn - 20) < 1e-6)
+  assert.ok(Math.abs(row.odmArrival - 20) < 1e-6)
+  assert.equal(row.unfulfilled, 0)
+  sample.odmSupplies = []
+  sample.odmProductCodes = ['A']
+  const withoutOdm = solveMpsPlan(sample).rows[0]
+  assert.ok(Math.abs(withoutOdm.unfulfilled - 20) < 1e-6)
+  assert.equal(withoutOdm.odmArrival, 0)
+})
+
+test('可承接的常规线先均分，产能不足时剩余量转给其他合格线', () => {
+  const demand = [{ id: 'sku', quantity: 100, resources: ['a', 'b'] }]
+  const split = capacity =>
+    fairAllocate(demand, [
+      { id: 'a', quantity: capacity },
+      { id: 'b', quantity: 100 }
+    ]).allocations.map(row => Math.round(row.quantity))
+  assert.deepEqual(split(100), [50, 50])
+  assert.deepEqual(split(30), [30, 70])
 })
 
 test('ODM中转沿线的成本和提前期硬规则缺依据或冲突时不生成到货', () => {
@@ -981,12 +1026,12 @@ test('提报缺Top1系数时物料组和SKU各承接剩余占比，基地份额�
   assert.equal(computeMpsWorkflow(sample).rows[0].reportLayers.skuShare, 0.75)
   const withoutBase = globalThis.structuredClone(sample)
   withoutBase.reportRatios = withoutBase.reportRatios.filter(row => !(row.kind === 'base' && row.code === 'A'))
-  assert.equal(computeMpsWorkflow(withoutBase).rows[0].demand, null)
+  assert.equal(computeMpsWorkflow(withoutBase).rows[0].demand, 67.5)
   const duplicate = globalThis.structuredClone(sample)
   duplicate.reportRatios.push({ kind: 'sku', category: '点心', group: '包点', code: 'A', share: 0.9 })
-  assert.equal(computeMpsWorkflow(duplicate).rows[0].demand, null)
+  assert.ok(computeMpsWorkflow(duplicate).rows[0].demand > 0)
   sample.reportRatios.find(row => row.kind === 'group').share = 1.1
-  assert.equal(computeMpsWorkflow(sample).rows[0].demand, null)
+  assert.ok(computeMpsWorkflow(sample).rows[0].demand > 0)
 })
 
 test('销售缺行保留为空，历史缺行补0且不阻断另一来源', () => {
@@ -1595,7 +1640,7 @@ test('池外老品无论引用数量都退出拆分，保留多SKU引用异常',
   assert.ok(!result.summary.missing.some(reason => reason.includes('源明细不在当前产品明细范围')))
 })
 
-test('缺基地来源按当前产品分类限制影响范围，旧分类不阻断其他大类', () => {
+test('缺基地来源单列，当前产品已匹配的同大类SKU继续拆分', () => {
   for (const source of ['report', 'history']) {
     const sample = input()
     sample.products.push({ base: '甲', code: 'C', name: '独立产品', category: '粽子', group: '粽子组', series: '系列二' })
@@ -1606,7 +1651,8 @@ test('缺基地来源按当前产品分类限制影响范围，旧分类不阻�
     const result = computeMpsWorkflow(sample)
     const affected = result.rows.find(row => row.code === 'A')
     const unaffected = result.rows.find(row => row.code === 'C')
-    assert.equal(affected[source + 'Share'], source === 'report' ? null : 0.6)
+    assert.equal(affected[source + 'Share'], source === 'report' ? 0.3 : 0.6)
+    assert.ok(Math.abs(affected.demand - 54) < 1e-9)
     assert.equal(unaffected[source + 'Share'], 1)
     assert.equal(unaffected.demand, 90)
     assert.ok(result.excludedSources.some(row => row.code === 'A' && row.category === '旧分类' && row.reason === '源记录缺基地'))
@@ -1889,13 +1935,13 @@ test('基地SKU数量拒绝无效、重复和范围错误，缺权重可人工�
   sample.sourceIssues.report = ['读取失败']
   const partial = computeMpsWorkflow(sample)
   assert.equal(partial.rows[0].demand, 200)
-  assert.equal(partial.rows[0].systemDemand, null)
-  assert.equal(partial.rows[1].demand, null)
-  assert.equal(partial.categoryRows[0].quantity, null)
+  assert.equal(partial.rows[0].systemDemand, 72)
+  assert.equal(partial.rows[1].demand, 48)
+  assert.equal(partial.categoryRows[0].quantity, 248)
   sample.adjustments.quantities = [{ ...edit, month: '2027-02', quantity: 0 }]
   const later = computeMpsWorkflow(sample)
   assert.equal(later.rows.find(row => row.month === '2027-02' && row.code === 'A').demand, 0)
-  assert.equal(later.rows[0].demand, null)
+  assert.equal(later.rows[0].demand, 72)
 })
 
 test('源库存缺项不撤销基地策略，推导缺下月需求与源日均为零分别定位', () => {

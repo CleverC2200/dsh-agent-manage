@@ -62,7 +62,7 @@ test('最近三已结束月确认零发货只归零历史份额，物料组最�
   assert.deepEqual(input, raw)
 })
 
-test('整组都确认零发货且没有承接SKU时保留待核，不把总需求塞回已归零行', () => {
+test('整组历史都确认零发货时保留历史归零，改用完整提报占比', () => {
   const input = sample()
   input.historyPeriods.forEach(period =>
     period.rows.forEach(row => {
@@ -71,18 +71,21 @@ test('整组都确认零发货且没有承接SKU时保留待核，不把总需�
   )
   const rows = december(input)
   assert.ok(rows.every(row => row.historyShare === 0))
-  assert.ok(rows.every(row => row.demand === null && row.share === null))
+  assert.deepEqual(
+    rows.map(row => row.demand),
+    [60, 40, 100]
+  )
   assert.ok(rows.every(row => row.missing.historyShare.some(reason => /没有合格/.test(reason))))
 })
 
-test('待承接SKU的三月发货数量不完整时，确认归零行保留零占比且组内差额待核', () => {
+test('待承接SKU的三月发货数量不完整时，确认归零行保留历史占比，组内使用有效提报', () => {
   const input = sample()
   input.historyPeriods[0].rows.find(row => row.code === 'B').quantity = null
   const [a, b, c] = december(input)
   assert.equal(a.historyShare, 0)
   assert.equal(b.historyShare, null)
-  assert.equal(a.demand, null)
-  assert.equal(b.demand, null)
+  assert.equal(a.demand, 60)
+  assert.equal(b.demand, 40)
   assert.equal(c.historyShare, 0.5)
 })
 
@@ -159,7 +162,7 @@ test('自身和池内替换品按系数核三月，池外替换与其他基地�
   assert.equal(a.historyAudit.months[0].quantity, null)
 })
 
-test('近三月读取失败或部分读取不归零，财年来源失败时确认零行的组内差额待核', () => {
+test('近三月读取失败或部分读取不归零，财年失败时采用完整提报', () => {
   for (const status of ['failed', 'partial', 'unread']) {
     const input = sample()
     input.historyPeriods[0].status = status
@@ -174,7 +177,7 @@ test('近三月读取失败或部分读取不归零，财年来源失败时确�
   assert.equal(a.historyQuantity, 60)
   assert.equal(a.historyShare, 0)
   assert.equal(b.historyShare, null)
-  assert.equal(a.demand, null)
+  assert.equal(a.demand, 60)
 })
 
 test('财年读取带未完整来源原因时不把已知小计用作差额承接依据', () => {
@@ -183,5 +186,5 @@ test('财年读取带未完整来源原因时不把已知小计用作差额承�
   const [a, b] = december(input)
   assert.equal(a.historyShare, 0)
   assert.equal(b.historyShare, null)
-  assert.equal(b.demand, null)
+  assert.equal(b.demand, 40)
 })

@@ -58,67 +58,25 @@ test('missing a historical year or zero denominators stop only dependent results
   assert.equal(computeMpsCategoryDemand(noMix).rows[0].quantity, null)
 })
 
-test('异常环比先用前三个月，再在前六个月找齐三条，否则使用同方向界限', () => {
+test('异常环比与同比保留原始数值，统一按倍率1计算', () => {
   const input = fixture()
   const row = input.historical.find(row => row.month === '2025-10')
   row.priorMonthQuantity = 1
   row.priorYearQuantity = -1
-  const compute = () => computeMpsCategoryDemand(input)
-  const detail = () => compute().growthAnomalies.find(row => row.month === '2025-10' && row.metric === '历史环比')
-  assert.equal(detail().rawRate, 99)
-  assert.equal(detail().usedRate, 0)
-  assert.deepEqual(detail().samples, ['2025-09', '2025-08', '2025-07'])
-  assert.equal(compute().growthAnomalies.find(row => row.month === '2025-10' && row.metric === '同比').usedRate, null)
-  input.historical = input.historical.filter(row => row.month !== '2025-08')
-  assert.deepEqual(detail().samples, ['2025-09', '2025-07', '2025-06'])
-  assert.match(detail().handling, /扩展到前六个月/)
-  input.historical = input.historical.filter(row => !['2025-06', '2025-07'].includes(row.month))
-  assert.equal(detail().usedRate, 10)
-  assert.equal(detail().appliedRatio, 11)
-  assert.deepEqual(detail().samples, [])
-  assert.match(detail().handling, /仅1条有效环比/)
-  assert.equal(compute().rows[0].chain, 13 / 3)
-  row.quantity = -100
-  assert.equal(detail().usedRate, -10)
-  assert.equal(detail().appliedRatio, 0)
-})
-
-test('基期和本期均零时先用前三个月，扩展后平均六个月窗口内的全部有效环比', () => {
-  const input = fixture()
-  const year = input.historical.filter(row => row.month.startsWith('2025'))
-  Object.assign(
-    year.find(row => row.month === '2025-10'),
-    { quantity: 0, priorMonthQuantity: 0 }
-  )
-  const detail = () => computeMpsCategoryDemand(input).growthAnomalies.find(row => row.month === '2025-10' && row.metric === '历史环比')
-  assert.equal(detail().appliedRatio, 1)
-  assert.deepEqual(detail().samples, ['2025-09', '2025-08', '2025-07'])
-  year.find(row => row.month === '2025-08').priorMonthQuantity = null
-  year.find(row => row.month === '2025-06').priorMonthQuantity = 50
-  input.historical.push({ ...year[0], month: '2025-05', quantity: 300, priorMonthQuantity: 100 })
-  assert.deepEqual(detail().samples, ['2025-09', '2025-07', '2025-06', '2025-05'])
-  assert.equal(detail().appliedRatio, 1.75)
-})
-
-test('基期和本期均零且环比样本不足时这一月按零继续递推并保留异常', () => {
-  const input = fixture()
-  for (const row of input.historical) {
-    if (/-(0[4-9]|10)$/.test(row.month)) row.priorMonthQuantity = 0
-    if (row.month.endsWith('-10')) row.quantity = 0
+  const anomalies = () => computeMpsCategoryDemand(input).growthAnomalies.filter(row => row.month === '2025-10')
+  for (const anomaly of anomalies()) {
+    assert.equal(anomaly.usedRate, 0)
+    assert.equal(anomaly.appliedRatio, 1)
   }
-  const { rows, growthAnomalies } = computeMpsCategoryDemand(input)
-  assert.deepEqual(
-    rows.map(row => row.momMethod),
-    [0, 0, 0, 0]
+  assert.equal(anomalies().find(row => row.metric === '历史环比').rawRate, 99)
+  row.quantity = 0
+  row.priorMonthQuantity = 0
+  assert.equal(anomalies().find(row => row.metric === '历史环比').appliedRatio, 1)
+  row.priorMonthQuantity = null
+  assert.equal(
+    anomalies().some(row => row.metric === '历史环比'),
+    false
   )
-  assert.equal(rows[0].quantity, 60)
-  const fallback = growthAnomalies.filter(row => row.month.endsWith('-10') && row.metric === '历史环比')
-  assert.equal(fallback.length, 3)
-  for (const entry of fallback) {
-    assert.equal(entry.usedRate, null)
-    assert.equal(entry.appliedRatio, 0)
-    assert.match(entry.handling, /环比法预测量取0/)
-  }
 })
 
 test('incomplete DMS classification does not hide valid BI methods', () => {
@@ -170,7 +128,7 @@ test('同比在最近三年中按有效年份等权平均，标明实际样本�
   }
 })
 
-test('同比零分母和无效年度跳过，真实零分子仍参与平均', () => {
+test('同比零分母用倍率1，无效年度跳过，真实零分子参与平均', () => {
   const sample = fixture()
   const year = sample.historical.find(row => row.month === '2023-10')
   year.quantity = 0
@@ -179,7 +137,7 @@ test('同比零分母和无效年度跳过，真实零分子仍参与平均', ()
   assert.equal(factors().yoyYears.length, 3)
   year.priorYearQuantity = 0
   assert.equal(factors().yoy, 1)
-  assert.deepEqual(factors().yoyYears, ['2025-10', '2024-10'])
+  assert.deepEqual(factors().yoyYears, ['2025-10', '2024-10', '2023-10'])
   year.priorYearQuantity = 100
   year.valid = false
   assert.equal(factors().yoy, 1)
@@ -192,7 +150,7 @@ test('同比给出两端年月、数量和排除原因，三组全部有效才�
   sample.historical.find(row => row.month === '2023-10').priorYearQuantity = 0
   sample.historical.find(row => row.month === '2024-10').quantity = null
   const factors = computeMpsCategoryDemand(sample).historical.find(row => row.month === '2026-10')
-  assert.equal(factors.yoyValidCount, 1)
+  assert.equal(factors.yoyValidCount, 2)
   assert.equal(factors.yoyComplete, false)
   assert.deepEqual(
     factors.years.map(row => [row.numeratorMonth, row.denominatorMonth]),
