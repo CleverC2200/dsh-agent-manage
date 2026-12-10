@@ -29,7 +29,7 @@ export function scopedData(data: MetricData, scope: Scope): MetricData {
         rows: incomplete && data.missingValuePolicy !== 'zero' ? [] : source.rows.filter(row => entries.every(([key, value]) => row[key] === value))
       }
     })
-  return { ...data, sections }
+  return { ...data, shippableBaseScope: scope.base !== undefined || data.shippableBaseScope, sections }
 }
 export function metricValues(data?: MetricData | null, scope: Scope = {}) {
   const metrics = data ? deriveMetrics(scopedData(data, scope)) : {}
