@@ -1,4 +1,4 @@
-import { sumMetricQuantity, type MetricData } from './metrics.js'
+import { sumMetricQuantity, workbenchShippableComponents, type MetricData } from './metrics.js'
 import { productionOutputMetric } from './production-output.js'
 import { budgetProgress } from './budget-progress.js'
 export type AnalysisMetric = { name: string; value: number; unit: string; previous?: number | null }
@@ -94,7 +94,7 @@ export function analyzeProductionMatrix(metric: string, period: string, cells: M
   }
 }
 
-export function matrixCellsFromData(data: Pick<MetricData, 'sections' | 'missingValuePolicy'> | null | undefined, metric: string): MatrixCell[] {
+export function matrixCellsFromData(data: Pick<MetricData, 'sections' | 'missingValuePolicy' | 'shippableBasis'> | null | undefined, metric: string): MatrixCell[] {
   if (!['订单满足率', '可发货天数', '库存量', '生产计划达成率'].includes(metric)) return []
   const source = metric === '订单满足率' ? 'orders' : metric === '生产计划达成率' ? 'production' : metric === '可发货天数' ? 'shippable' : 'stock'
 
@@ -114,6 +114,10 @@ export function matrixCellsFromData(data: Pick<MetricData, 'sections' | 'missing
     if (metric === '生产计划达成率') {
       const result = productionOutputMetric(rows, data?.missingValuePolicy)
       return result.value === null ? [] : [{ scope, value: result.value }]
+    }
+    if (metric === '可发货天数' && data?.shippableBasis === 'order-workbench') {
+      const parts = workbenchShippableComponents(rows, true)
+      return parts ? [{ scope, value: parts.inventory / parts.demand, weight: parts.demand }] : []
     }
     const aggregate = (key: string) => sumMetricQuantity(rows, key, data?.missingValuePolicy)
     const amount = aggregate(metric === '订单满足率' ? 'shortage' : metric === '可发货天数' ? 'available' : 'inventory')

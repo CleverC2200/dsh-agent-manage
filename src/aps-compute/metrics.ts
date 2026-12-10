@@ -2,7 +2,15 @@ import { productionOutputMetric } from './production-output.js'
 
 type Row = Record<string, unknown>
 export type Metric = { name: string; value: number | null; unit: string; note: string; detail?: string }
-export type MetricData = { start: string; end: string; granularity: string; missingValuePolicy?: 'zero'; sections: { id: string; status: string; rows: Row[] }[] }
+export type MetricData = {
+  start: string
+  end: string
+  granularity: string
+  missingValuePolicy?: 'zero'
+  shippableBasis?: 'order-workbench'
+  shippableBaseScope?: boolean
+  sections: { id: string; status: string; rows: Row[] }[]
+}
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 function sum(rows: Row[], key: string) {
   return rows.length && rows.every(r => finite(r[key])) ? rows.reduce((n, r) => n + (r[key] as number), 0) : null
@@ -12,6 +20,12 @@ export function sumMetricQuantity(rows: Row[], key: string, missingValuePolicy?:
   if (missingValuePolicy !== 'zero') return sum(rows, key)
   if (!rows.length || rows.some(row => row[key] != null && !finite(row[key]))) return null
   return rows.reduce((total, row) => total + (row[key] == null ? 0 : (row[key] as number)), 0)
+}
+export function workbenchShippableComponents(rows: Row[], baseScope = false) {
+  if (!rows.some(row => finite(row.stock_records) && row.stock_records > 0) || !rows.some(row => finite(row.plan_records) && row.plan_records > 0)) return null
+  const inventory = sum(rows, 'inventory'),
+    demand = sum(rows, baseScope ? 'base_demand' : 'demand')
+  return inventory !== null && inventory >= 0 && demand !== null && demand > 0 ? { inventory, demand } : null
 }
 const missing = (rows: Row[], key: string) => rows.reduce((n, r) => n + (finite(r[key]) ? r[key] : 0), 0)
 export function accuracy(planned: number | null, actual: number | null) {
@@ -265,6 +279,15 @@ export function deriveMetrics(data: MetricData): Record<string, Metric> {
     const format = (value: number) => (value / 10000).toLocaleString('zh-CN', { maximumSignificantDigits: 8 })
     result['可发货天数'].detail = `同范围可用库存${format(available)}万箱 ÷ 计划日均需求${format(daily)}万箱/天；分子不是实物库存，分母不是期间实际发货量的日均。`
   }
+  if (data.shippableBasis === 'order-workbench') {
+    const parts = workbenchShippableComponents(supply, data.shippableBaseScope)
+    const note = '现存库存合计 ÷ 同范围计划日均需求，计划版本按库存快照对应节点选取'
+    put('可发货天数', parts ? parts.inventory / parts.demand : null, '天', note)
+    if (parts) {
+      const format = (value: number) => (value / 10000).toLocaleString('zh-CN', { maximumSignificantDigits: 8 })
+      result['可发货天数'].detail = `现存库存${format(parts.inventory)}万箱 ÷ 计划日均需求${format(parts.demand)}万箱/天。口径与订单工作台一致。`
+    }
+  }
   if (zero) {
     const formulas: Record<string, string> = {
       计划库存支撑天数: '基地库存合计 ÷ 计划日均需求合计',
@@ -282,6 +305,7 @@ export function deriveMetrics(data: MetricData): Record<string, Metric> {
       可发货天数: '基地可用库存合计 ÷ 计划日均需求合计'
     }
     for (const metric of Object.values(result)) {
+      if (data.shippableBasis === 'order-workbench' && metric.name === '可发货天数') continue
       const missingPolicy =
         annualBudget && metric.name === '销售预算达成率'
           ? '；缺失月份不计入平均，保留已记录的零实绩；单月内保留已有数值，查询失败不补0'
