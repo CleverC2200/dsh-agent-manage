@@ -207,6 +207,8 @@ function checkResources(result) {
 }
 
 function check(result) {
+  const tracked = listed('ls-files', '-z', '--', 'lib', 'client')
+  if (tracked.length) throw Error('GENERATED_OUTPUT_TRACKED: ' + tracked.join(', '))
   if (workingTree) checkWorkflows(result.files)
   if (result.mode === 'docs') return console.log(JSON.stringify({ mode: 'docs', checked: 0 }))
   checkResources(result)

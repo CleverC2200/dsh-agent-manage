@@ -8,11 +8,13 @@ it.each(salesRoles)('$name keeps its catalog identity and complete standard capa
   const f = await baseInventoryHarness({ ...(await salesRoleInput(role.id)), sessionId: role.id + '-capabilities' })
   const requests = await completion(f.ctx)
   const baseline = await agentOn(f.ctx, role.id + '-standard', 'standard')
-  const expectedTools = f.ctx.tools
-    .schemas(baseline)
-    .map(row => row.name)
+  await turn(f.ctx, baseline, 'Read the standard task capabilities.')
+  const expectedTools = requests
+    .at(-1)!
+    .tools!.map(row => row.name)
     .filter(name => !name.startsWith('gea_'))
     .sort()
+  expect(expectedTools).toContain('subagent')
   const summary = (await f.resources.list()).find(row => row.id === role.id)!
   expect(summary.label).toBe(role.name)
   const catalog = (await f.ctx.agentPresets.list()).find(row => row.id === role.id)!
@@ -22,6 +24,7 @@ it.each(salesRoles)('$name keeps its catalog identity and complete standard capa
   await f.login()
   await turn(f.ctx, f.agent, 'Continue the selected sales task using its original business scope.')
   const final = requests.at(-1)!
+  expect(final.tools?.map(row => row.name)).not.toContain('read_uploaded_file')
   expect(final.tools?.map(row => row.name)).toEqual(expect.arrayContaining(expectedTools))
   expect(f.ctx.commands.list(f.agent).map(row => row.name)).toEqual(f.ctx.commands.list(baseline).map(row => row.name))
   expect(f.ctx.agentPresets.serviceFor(f.agent, 'compaction')?.constructor.name).toBe('BasicCompactionEngine')

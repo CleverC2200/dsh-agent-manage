@@ -588,9 +588,7 @@
       "@deepseek-ai/dsh-api-account-controller/types": ["../../official-latest-standard/packages/api/account-controller/lib/types/types.d.ts"],
       "@deepseek-ai/dsh-api-account-controller/typert": ["../../official-latest-standard/packages/api/account-controller/lib/typert.host.d.ts"],
       "@deepseek-ai/dsh-api-account-controller/remote": ["../../official-latest-standard/packages/api/account-controller/lib/typert.remote-client.d.ts"],
-      "@deepseek-ai/dsh-acp": ["../../official-latest-standard/packages/acp/acp/lib/types/index.d.ts"],
-      "@cleverc2200/dsh-agent-workbench": ["../dsh-agent-workbench/lib/types/host.d.ts"],
-      "@cleverc2200/dsh-agent-workbench/client": ["../dsh-agent-workbench/lib/types/client.d.ts"]
+      "@deepseek-ai/dsh-acp": ["../../official-latest-standard/packages/acp/acp/lib/types/index.d.ts"]
     }
   }
 }
