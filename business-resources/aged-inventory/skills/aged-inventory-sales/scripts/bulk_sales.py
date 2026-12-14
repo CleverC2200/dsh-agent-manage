@@ -83,7 +83,7 @@ def execute(args, native_query=None):
             params["m"+str(i)]=month
             params["c"+str(i)]=sorted(codes)
             parts.append(f"(c.month = $m{i} AND c.product_no IN $c{i})")
-        prefix="MATCH (c:客户计划执行情况记录) WHERE c.base = $base AND ("+" OR ".join(parts)+") "
+        prefix=f"MATCH (c:客户计划执行情况记录) WHERE c.base = $base AND {native.REGION_FILTER} AND ("+" OR ".join(parts)+") "
         if len((prefix + json.dumps(params, ensure_ascii=False)).encode()) > 5100:
             pairs = [(m, code) for m, codes in sorted(months.items()) for code in sorted(codes)]
             if len(pairs) < 2:
