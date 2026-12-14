@@ -191,7 +191,7 @@ test('按第四步调拨方向归到供应隧道，自产和两个调入基地�
     input.report.push({ ...product, base, month: '2026-12', quantity })
     input.unitWeights.push({ base, code: 'B', tonsPerPiece: 0.1 })
   }
-  input.history = structuredClone(input.report)
+  input.history = globalThis.structuredClone(input.report)
   input.transferProducts = ['乙', '丙'].map(base => ({ base, code: 'B' }))
   input.transferRoutes = input.transferProducts.map(({ base }) => ({ from: '甲', to: base, code: 'B' }))
   const report = buildCapacityReport(input, solveMpsPlan(input))
