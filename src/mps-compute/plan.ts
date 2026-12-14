@@ -5,6 +5,7 @@ import { jointAllocate } from './joint-allocation.ts'
 export interface MpsPlanInput extends MpsWorkflowInput {
   tunnelSeries?: { resourceId: string; series: string; dailyPieces: number | null; codes: string[] }[]
   planCandidates?: { base: string; code: string; resourceId: string; month?: string }[]
+  transferProducts?: { base: string; code: string }[]
   transferRoutes?: { from: string; to: string; code: string; month?: string }[]
   odmSupplies?: { supplierId: string; base: string; code: string; month?: string }[]
   odmProductCodes?: string[]

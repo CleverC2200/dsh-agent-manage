@@ -51,7 +51,7 @@ test('24天在三个源系列间均分，各自按标准日产件数计算，筛
       ['源系列C', 8, 240]
     ]
   )
-  assert.equal(selectCapacityScope(report, { month: '2026-12', category: '饺子' }).capacity, 24)
+  assert.equal(selectCapacityScope(report, { month: '2026-12', category: '饺子' }).capacity, 10)
   assert.deepEqual(
     selectCapacityScope(report, { month: '2026-12', category: '饺子' }).tunnelSeries.map(row => [row.series, row.days]),
     [['源系列B', 8]]
@@ -63,7 +63,8 @@ test('24天在三个源系列间均分，各自按标准日产件数计算，筛
   assert.equal(category.capacityPieces, 320)
   assert.equal(category.balancePieces, 20)
   assert.equal(category.demand.value, 20)
-  assert.equal(category.margin, 4)
+  assert.equal(category.capacity, 14)
+  assert.equal(category.margin, -6)
   assert.ok(plan.resourceSchedules.every(row => row.scheduledTons <= row.capacity + 1e-8))
 })
 
@@ -112,8 +113,8 @@ test('单大类产能只计所选月份可用的隧道', () => {
       return [month, scope.capacity, scope.lines.map(row => row.resourceId)]
     }),
     [
-      ['2026-12', 24, ['T']],
-      ['2027-01', 264, ['T', 'OTHER']]
+      ['2026-12', 10, ['T']],
+      ['2027-01', 244, ['T', 'OTHER']]
     ]
   )
 })
@@ -133,4 +134,70 @@ test('同物理隧道按基地车间编号去重，负结余保留且ODM需求�
   assert.equal(category.capacityPieces, 16)
   assert.equal(category.balancePieces, -184)
   assert.equal(category.odmDemand.value, 10)
+})
+
+test('同一产品先均分需求，再由有余量的合格隧道承接缺口，筛选不重分', () => {
+  const input = sample()
+  input.resources = [200, 350, 600].map((dailyTons, i) => ({ ...input.resources[0], id: 'T' + i, tunnel: String(i), dailyTons }))
+  input.productionDays[0].days = 1
+  input.planCandidates = input.resources.map(line => ({ base: '甲', code: 'B', resourceId: line.id }))
+  input.tunnelSeries = input.resources.map(line => ({ resourceId: line.id, series: 'B', codes: ['B'], dailyPieces: line.dailyTons }))
+  input.categoryDemand[1].quantity = 1000
+  input.unitWeights[1].tonsPerPiece = 1
+  const report = buildCapacityReport(input, solveMpsPlan(input))
+  const scope = selectCapacityScope(report, { month: '2026-12' })
+  assert.deepEqual(
+    scope.lines.map(row => Math.round(row.demandPieces.value)),
+    [200, 350, 450]
+  )
+  assert.equal(scope.demand.value, 1000)
+  assert.equal(scope.capacity, 1150)
+  assert.equal(Math.round(selectCapacityScope(report, { month: '2026-12', resourceId: 'T2' }).demand.value), 450)
+})
+
+test('共享隧道把闲置的300吨分给缺口大类，大类产能合计等于物理产能', () => {
+  const input = sample()
+  input.resources[0].dailyTons = 1000
+  input.productionDays[0].days = 1
+  input.planCandidates = input.planCandidates.slice(0, 2)
+  input.categoryDemand[0].quantity = 6000
+  input.categoryDemand[1].quantity = 9000
+  const report = buildCapacityReport(input, solveMpsPlan(input))
+  const scope = selectCapacityScope(report, { month: '2026-12', resourceId: 'T' })
+  assert.deepEqual(
+    scope.products.map(row => [row.demand.value, row.capacity, row.capacity - row.demand.value]),
+    [
+      [200, 200, 0],
+      [900, 800, -100]
+    ]
+  )
+  assert.equal(
+    scope.products.reduce((total, row) => total + row.capacity, 0),
+    scope.capacity
+  )
+  assert.equal(selectCapacityScope(report, { month: '2026-12', category: '饺子' }).capacity, 800)
+})
+
+test('按第四步调拨方向归到供应隧道，自产和两个调入基地的需求只计一次', () => {
+  const input = sample()
+  const product = input.products[1]
+  input.categoryDemand[1].quantity = 1000
+  input.report[1].quantity = 600
+  for (const [base, quantity] of [
+    ['乙', 300],
+    ['丙', 100]
+  ]) {
+    input.products.push({ ...product, base })
+    input.report.push({ ...product, base, month: '2026-12', quantity })
+    input.unitWeights.push({ base, code: 'B', tonsPerPiece: 0.1 })
+  }
+  input.history = globalThis.structuredClone(input.report)
+  input.transferProducts = ['乙', '丙'].map(base => ({ base, code: 'B' }))
+  input.transferRoutes = input.transferProducts.map(({ base }) => ({ from: '甲', to: base, code: 'B' }))
+  const report = buildCapacityReport(input, solveMpsPlan(input))
+  const scope = selectCapacityScope(report, { month: '2026-12', base: '甲', category: '饺子' })
+  for (const row of [scope, scope.products[0], scope.lines[0]]) {
+    assert.deepEqual([row.demandPieces.value, row.ownPieces.value, row.transferPieces.value], [1000, 600, 400])
+    assert.deepEqual([row.demand.value, row.ownDemand.value, row.transferDemand.value], [100, 60, 40])
+  }
 })

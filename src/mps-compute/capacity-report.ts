@@ -1,3 +1,4 @@
+import { allocateEquipmentDemand } from './equipment-demand.ts'
 import type { MpsPlanInput, solveMpsPlan } from './plan.ts'
 import type { MpsQuantityRow } from './workflow.ts'
 import { resolveMpsRules, ruleProductionDays, ruleStopsResource } from './constraint-rules.ts'
@@ -107,25 +108,7 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
     ...row,
     resourceId: resourceAliases.get(row.resourceId) ?? row.resourceId
   }))
-  const categoryByPair = new Map<string, Set<string>>()
-  for (const product of input.products) {
-    const categories = categoryByPair.get(JSON.stringify([product.base, product.code])) ?? new Set<string>()
-    categories.add(product.category)
-    categoryByPair.set(JSON.stringify([product.base, product.code]), categories)
-  }
-  const candidateIndex = new Map<string, typeof candidates>()
-  const categoryResources = new Map<string, typeof candidates>()
-  for (const row of candidates) {
-    const key = JSON.stringify([row.base, row.code])
-    candidateIndex.set(key, [...(candidateIndex.get(key) ?? []), row])
-    const categories = categoryByPair.get(JSON.stringify([row.base, row.code]))
-    if (categories?.size !== 1) continue
-    for (const category of categories) {
-      const group = JSON.stringify([row.base, category])
-      categoryResources.set(group, [...(categoryResources.get(group) ?? []), row])
-    }
-  }
-
+  const candidateIndex = Map.groupBy(candidates, row => JSON.stringify([row.base, row.code]))
   const demandIssues: MpsDemandIssue[] = plan.rows
     .filter(row => row.demandTons === null)
     .map(row => {
@@ -194,7 +177,7 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
     const key = JSON.stringify([row.month, row.base, row.category])
     groups.set(key, [...(groups.get(key) ?? []), row])
   }
-  const productDetails = reportRows.map(row => {
+  const localProducts = reportRows.map(row => {
     const resourceIds = [
       ...new Set(
         (candidateIndex.get(JSON.stringify([row.base, row.code])) ?? [])
@@ -206,7 +189,7 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
     ]
     return { ...row, name: productsByPair.get(JSON.stringify([row.base, row.code]))?.name ?? row.name, odm: odmCodes.has(row.code), resourceIds }
   })
-  const allocatedDemand = productDetails.map(row => {
+  const allocatedDemand = localProducts.map(row => {
     const assigned = allocations.filter(allocation => allocation.month === row.month && allocation.demandBase === row.base && allocation.code === row.code)
     const quantity = assigned.reduce((total, allocation) => total + allocation.quantity, 0)
     const scale = row.demand !== null && quantity > row.demand ? row.demand / quantity : 1
@@ -214,7 +197,7 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
   })
   const sourceSeries = (input.tunnelSeries ?? []).map(row => ({ ...row, resourceId: resourceAliases.get(row.resourceId) ?? row.resourceId }))
   const tunnelSeries = lines.flatMap(line => {
-    const eligible = productDetails.filter(row => row.month === line.month && !row.odm && row.resourceIds.includes(line.resourceId))
+    const eligible = localProducts.filter(row => row.month === line.month && !row.odm && row.resourceIds.includes(line.resourceId))
     const defined = sourceSeries.filter(row => row.resourceId === line.resourceId && eligible.some(product => row.codes.includes(product.code)))
     const series = defined.length
       ? [...new Set(defined.map(row => row.series))].map(name => {
@@ -285,12 +268,33 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
       }
     })
   })
+  const productDetails = [...Map.groupBy(localProducts, row => row.month)].flatMap(([month, rows]) => {
+    const shares = allocateEquipmentDemand(
+      month,
+      rows,
+      lines.filter(line => line.month === month),
+      tunnelSeries.filter(row => row.month === month),
+      input
+    )
+    return rows.map((row, index) => ({ ...row, equipment: shares[index] }))
+  })
+  const productionBase = new Map(resources.map(row => [row.id, row.base]))
+  const capacityByCategory = Map.groupBy(
+    productDetails.flatMap(row =>
+      row.equipment.map(item => ({
+        ...item,
+        month: row.month,
+        base: productionBase.get(item.resourceId),
+        category: row.category
+      }))
+    ),
+    row => JSON.stringify([row.month, row.base, row.category])
+  )
   const rccp = [...groups.values()]
     .map(rows => {
       const first = rows[0]
-      const ids = new Set(
-        (categoryResources.get(JSON.stringify([first.base, first.category])) ?? []).filter(row => !row.month || row.month === first.month).map(row => row.resourceId)
-      )
+      const portions = capacityByCategory.get(JSON.stringify([first.month, first.base, first.category])) ?? []
+      const ids = new Set(portions.map(item => item.resourceId))
       const physical = lines.filter(row => row.month === first.month && row.base === first.base && ids.has(row.resourceId))
       const assigned = (row: typeof first) =>
         (candidateIndex.get(JSON.stringify([row.base, row.code])) ?? []).some(
@@ -300,8 +304,8 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
       const unassigned = rows.filter(row => !odmCodes.has(row.code) && !assigned(row))
       const demand = ownRows.length ? sum(ownRows.map(row => row.demandTons)) : zero
       const orphanDemand = unassigned.length ? sum(unassigned.map(row => row.demandTons)) : { value: 0, known: 0, missing: 0 }
-      const capacity = sum(physical.map(row => row.capacity)).value
-      const dailyTons = sum(physical.map(row => row.dailyTons)).value
+      const capacity = sum(portions.map(row => row.capacity)).value
+      const dailyTons = capacity !== null && physical[0]?.days ? capacity / physical[0].days : sum(physical.map(row => row.dailyTons)).value
       const load = demand.value !== null && capacity !== null && capacity > 0 ? demand.value / capacity : null
       const seriesGroups = new Map<string, typeof rows>()
       for (const row of rows) seriesGroups.set(row.group, [...(seriesGroups.get(row.group) ?? []), row])
@@ -322,9 +326,7 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
         }
       })
       const demandPieces = sum(rows.filter(row => !odmCodes.has(row.code)).map(row => row.demand))
-      const capacityPieces = sum(
-        tunnelSeries.filter(row => row.month === first.month && row.base === first.base && row.categories.includes(first.category)).map(row => row.capacityPieces)
-      ).value
+      const capacityPieces = sum(portions.map(row => row.capacityPieces)).value
       return {
         month: first.month,
         base: first.base,
@@ -442,7 +444,7 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
       sourceTable: resource.id.startsWith('source:') ? 'ai_db.agents_dim_tunnel_capacity_mi' : '人工资源配置'
     }))
   )
-  for (const row of productDetails.filter(row => !row.odm && !row.resourceIds.length))
+  for (const row of productDetails.filter(row => !row.odm && !row.equipment.length))
     demandIssues.push({
       month: row.month,
       base: row.base,
@@ -451,7 +453,7 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
       category: row.category,
       group: row.group,
       kind: '无有效设备关联',
-      reason: '未取得本基地有效物理隧道关联，需求未归属设备',
+      reason: '未取得有效自产或调拨隧道关联，需求未归属设备',
       referenceCode: row.code,
       sourceTable: 'ai_db.agents_dim_production_line_sku_capacity_mi / 人工资源配置',
       fields: 'belong_base / material_code / workshop / tunnel_no / resourceId'
@@ -489,10 +491,10 @@ export function selectCapacityScope(
   scope: { month: string; base?: string; workshop?: string; line?: string; resourceId?: string; category?: string },
   level: 'category' | 'group' | 'sku' = 'category'
 ) {
-  const categoryIds = new Set(
-    report.productDetails.filter(row => row.month === scope.month && !row.odm && (!scope.category || row.category === scope.category)).flatMap(row => row.resourceIds)
-  )
-  const lines = report.lines.filter(
+  const monthly = report.productDetails.filter(row => row.month === scope.month)
+  const internal = monthly.filter(row => !row.odm && (!scope.category || row.category === scope.category))
+  const categoryIds = new Set(internal.flatMap(row => row.equipment.map(item => item.resourceId)))
+  const selectedLines = report.lines.filter(
     row =>
       row.month === scope.month &&
       (!scope.category || categoryIds.has(row.resourceId)) &&
@@ -501,34 +503,55 @@ export function selectCapacityScope(
       (scope.line === undefined || (scope.line === '' ? !row.productionLines.length : row.productionLines.includes(scope.line))) &&
       (!scope.resourceId || row.resourceId === scope.resourceId)
   )
-  const ids = new Set(lines.map(row => row.resourceId))
-  const rows = report.productDetails.filter(
-    row => row.month === scope.month && !row.odm && (!scope.category || row.category === scope.category) && row.resourceIds.some(id => ids.has(id))
-  )
+  const ids = new Set(selectedLines.map(row => row.resourceId))
+  const entries = internal.flatMap(row => row.equipment.filter(item => ids.has(item.resourceId)).map(item => ({ row, ...item })))
+  const knownMonth = monthly.some(row => !scope.base || row.base === scope.base) || entries.length > 0
+  const tunnelSeries = report.tunnelSeries.filter(row => row.month === scope.month && ids.has(row.resourceId) && (!scope.category || row.categories.includes(scope.category)))
+  const byLine = Map.groupBy(entries, item => item.resourceId)
+  const seriesByLine = Map.groupBy(tunnelSeries, row => row.resourceId)
+  const metrics = (items: typeof entries, physical?: { capacity: number | null; capacityPieces: number | null }) => {
+    const measure = (key: 'demand' | 'demandTons', transfer?: boolean) => {
+      const rows = transfer === undefined ? items : items.filter(item => item.transfer === transfer)
+      if (!rows.length && knownMonth) return { value: 0, known: 0, missing: 0 }
+      const total = sum(
+        [...Map.groupBy(rows, item => item.row)].map(([row, parts]) => (row[key] === null ? null : row[key] * parts.reduce((total, part) => total + part.share, 0)))
+      )
+      const nearest = Math.round(total.known)
+      if (Math.abs(total.known - nearest) <= Number.EPSILON * 4 * Math.abs(total.known)) return { ...total, known: nearest, value: total.value === null ? null : nearest }
+      return total
+    }
+    const demand = measure('demandTons')
+    const demandPieces = measure('demand')
+    const capacity = physical ? physical.capacity : sum(items.map(a => a.capacity)).value
+    const capacityPieces = physical ? physical.capacityPieces : sum(items.map(a => a.capacityPieces)).value
+    const load = demand.value !== null && capacity !== null && capacity > 0 ? demand.value / capacity : null
+    return {
+      demand,
+      demandPieces,
+      ownDemand: measure('demandTons', false),
+      transferDemand: measure('demandTons', true),
+      ownPieces: measure('demand', false),
+      transferPieces: measure('demand', true),
+      capacity,
+      capacityPieces,
+      load
+    }
+  }
   const allocations = report.allocations.filter(row => row.month === scope.month && ids.has(row.resourceId))
-  const selectedRows = [...rows]
-  for (const allocation of allocations) {
-    if (selectedRows.some(row => row.base === allocation.demandBase && row.code === allocation.code)) continue
-    const product = report.productDetails.find(row => row.month === scope.month && row.base === allocation.demandBase && row.code === allocation.code)
-    if (product) selectedRows.push({ ...product, demandTons: 0 })
-  }
-  const grouped = new Map<string, typeof selectedRows>()
-  for (const row of selectedRows) {
-    const key = JSON.stringify([row.category, ...(level === 'category' ? [] : [row.group]), ...(level === 'sku' ? [row.base, row.code] : [])])
-    grouped.set(key, [...(grouped.get(key) ?? []), row])
-  }
-  const capacity = sum(lines.map(row => row.capacity)).value
-  const demand = rows.length
-    ? sum(rows.map(row => row.demandTons))
-    : report.productDetails.some(row => row.month === scope.month && (!scope.base || row.base === scope.base))
-      ? { value: 0, known: 0, missing: 0 }
-      : sum([])
+  const lines = selectedLines.map(line => {
+    const items = byLine.get(line.resourceId) ?? []
+    const physical = scope.category ? undefined : { capacity: line.capacity, capacityPieces: sum((seriesByLine.get(line.resourceId) ?? []).map(row => row.capacityPieces)).value }
+    const values = metrics(items, physical)
+    const dailyTons = scope.category && values.capacity !== null && line.days ? values.capacity / line.days : line.dailyTons
+    return { ...line, ...values, dailyTons }
+  })
+  const totals = metrics(entries, { capacity: sum(lines.map(row => row.capacity)).value, capacityPieces: sum(lines.map(row => row.capacityPieces)).value })
   const scheduledTons = lines.length && lines.every(row => row.scheduledTons !== null) ? allocations.reduce((total, row) => total + row.tons, 0) : null
+  const grouped = Map.groupBy(entries, ({ row }) => JSON.stringify([row.category, ...(level === 'category' ? [] : [row.group]), ...(level === 'sku' ? [row.base, row.code] : [])]))
   const products = [...grouped.values()].map(items => {
-    const first = items[0]
-    const productDemand = sum(items.map(row => row.demandTons))
+    const first = items[0].row
     const occupied = allocations
-      .filter(allocation => items.some(row => row.base === allocation.demandBase && row.code === allocation.code))
+      .filter(allocation => items.some(({ row }) => row.base === allocation.demandBase && row.code === allocation.code))
       .reduce((total, row) => total + row.tons, 0)
     return {
       category: first.category,
@@ -536,26 +559,22 @@ export function selectCapacityScope(
       base: level === 'sku' ? first.base : '',
       code: level === 'sku' ? first.code : '',
       name: level === 'sku' ? first.name : level === 'group' ? first.group : first.category,
-      demand: productDemand,
+      ...metrics(items),
       scheduledTons: scheduledTons === null ? null : occupied,
-      occupancy: scheduledTons !== null && capacity !== null && capacity > 0 ? occupied / capacity : null
+      occupancy: scheduledTons !== null && totals.capacity !== null && totals.capacity > 0 ? occupied / totals.capacity : null
     }
   })
-  const unassigned = report.productDetails.filter(
-    row => row.month === scope.month && (!scope.base || row.base === scope.base) && (!scope.category || row.category === scope.category) && !row.odm && !row.resourceIds.length
-  )
-  const load = demand.value !== null && capacity !== null && capacity > 0 ? demand.value / capacity : null
+  const unassigned = internal.filter(row => (!scope.base || row.base === scope.base) && !row.equipment.length)
+  const { capacity, demand, load } = totals
   return {
     lines,
-    tunnelSeries: report.tunnelSeries.filter(row => row.month === scope.month && ids.has(row.resourceId) && (!scope.category || row.categories.includes(scope.category))),
+    tunnelSeries,
     products,
-    demand,
     unassigned,
-    capacity,
-    dailyTons: sum(lines.map(row => row.dailyTons)).value,
     scheduledTons,
-    load,
-    knownLoad: capacity !== null && capacity > 0 && rows.length > demand.missing ? demand.known / capacity : null,
+    ...totals,
+    dailyTons: sum(lines.map(row => row.dailyTons)).value,
+    knownLoad: capacity !== null && capacity > 0 && internal.length > demand.missing ? demand.known / capacity : null,
     band: capacityLoadBand(load)
   }
 }
