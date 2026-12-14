@@ -44,11 +44,12 @@ export async function resourceClientFixture<Receipt extends ResourceHostReceipt 
   const previousKey = `dsh.conversation.${previousId}`
   let native: NativeResourceSelection | undefined
   let receipt: Receipt
-  const presets = {
-    select: async (id: string, preset: string) => {
-      expect(receipt).toMatchObject({ sessionId: id, preset })
-      await sessions.setProjection(id, 'agentPreset', preset)
-      return { ok: true, value: preset }
+  const session = {
+    create: async ({ workspaceId, agentPreset }: NonNullable<Parameters<typeof sessions.create>[0]> & { agentPreset: string }) => {
+      const id = await sessions.create({ workspaceId })
+      expect(receipt).toMatchObject({ sessionId: id, preset: agentPreset })
+      await sessions.setProjection(id, 'agentPreset', agentPreset)
+      return { ok: true, value: { sessionId: id, agentPreset } }
     }
   }
   const provider = await client.plugin({
@@ -60,8 +61,8 @@ export async function resourceClientFixture<Receipt extends ResourceHostReceipt 
           return { workspaceId: options.workspaceId, path }
         }
       })
-      ctx.provide('remote', { agentPresets: presets })
-      ctx.provide('remote.agentPresets', presets)
+      ctx.provide('remote', { session })
+      ctx.provide('remote.session', session)
       ctx.provide('conversation', { input: hub })
       ctx.provide('uiWorkspace', {
         openSession: (id: string) => {

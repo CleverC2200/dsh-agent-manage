@@ -26,12 +26,13 @@ it('opens a real selected Skill Session through the resource entry and preserves
   let native: NativeResourceSelection | undefined
   let startingDraft = ''
   const cancellation: { beforeOpen?: AbortController } = {}
-  const presets = {
-    select: async (id: string, preset: string) => {
-      expect(prepared).toMatchObject({ sessionId: id, preset })
-      await sessions.setProjection(id, 'agentPreset', preset)
+  const session = {
+    create: async ({ workspaceId, agentPreset }: NonNullable<Parameters<typeof sessions.create>[0]> & { agentPreset: string }) => {
+      const id = await sessions.create({ workspaceId })
+      expect(prepared).toMatchObject({ sessionId: id, preset: agentPreset })
+      await sessions.setProjection(id, 'agentPreset', agentPreset)
       cancellation.beforeOpen?.abort()
-      return { ok: true, value: preset }
+      return { ok: true, value: { sessionId: id, agentPreset } }
     }
   }
   const provider = await client.plugin({
@@ -43,8 +44,8 @@ it('opens a real selected Skill Session through the resource entry and preserves
           return { workspaceId: 'selected-workspace', path }
         }
       })
-      ctx.provide('remote', { agentPresets: presets })
-      ctx.provide('remote.agentPresets', presets)
+      ctx.provide('remote', { session })
+      ctx.provide('remote.session', session)
       ctx.provide('conversation', { input: hub })
       ctx.provide('uiWorkspace', {
         openSession: (id: string) => {

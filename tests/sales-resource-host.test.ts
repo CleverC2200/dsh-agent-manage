@@ -12,16 +12,20 @@ it('selects the requested sales resource and creates its actual Session in the r
   const f = await baseInventoryHarness({ ...(await salesRoleInput(role.id)), sessionId: request.sessionId, cwd: request.cwd })
   const requests = await completion(f.ctx)
   const standard = await agentOn(f.ctx, request.sessionId + '-standard', 'standard', undefined, request.cwd)
-  const standardTools = f.ctx.tools
-    .schemas(standard)
-    .map(row => row.name)
+  await turn(f.ctx, standard, 'Read the standard task capabilities.')
+  const standardTools = requests
+    .at(-1)!
+    .tools!.map(row => row.name)
     .filter(name => !name.startsWith('gea_'))
+    .sort()
+  expect(standardTools).toContain('subagent')
   expect(f.selection.preset).toBe(request.id)
   expect(f.agent.session.header).toMatchObject({ cwd: request.cwd, agentPreset: f.selection.preset })
   expect(profileFor(f.ctx.agentPresets.composedPreset(f.agent.ctx)!)).toMatchObject({ consumerCode: role.consumer })
   await f.login()
   await turn(f.ctx, f.agent, 'Continue the selected task with its existing business authorization.')
   const tools = requests.at(-1)?.tools?.map(row => row.name) ?? []
+  expect(tools).not.toContain('read_uploaded_file')
   expect(tools).toEqual(expect.arrayContaining(standardTools))
   expect(JSON.stringify(await f.query())).toContain('42')
   await writeFile(
