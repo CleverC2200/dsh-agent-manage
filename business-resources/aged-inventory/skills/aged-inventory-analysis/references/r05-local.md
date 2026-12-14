@@ -14,4 +14,4 @@ python r05_query.py r05_remaining.json r05_receipts export r05_evidence.json
 
 重复 `next` 和 `commit`。某批持续失败时可用 `next --after <批号>` 继续后面的批次，`export` 会显式列出缺批。用已核对的省区证据关联来源库存 ID，按业务规则形成候选；无回执的库存标为未取证。日志记录查询和本地处理耗时。
 
-四 Agent 模式用 sales.py plan 生成输入。各组按基地、生产月和物料分别对账，共享余额由总控确认责任后统一分配。
+四分支模式用 sales.py plan 生成输入。各组按基地、生产月和物料分别对账，共享余额由总控确认责任后统一分配。

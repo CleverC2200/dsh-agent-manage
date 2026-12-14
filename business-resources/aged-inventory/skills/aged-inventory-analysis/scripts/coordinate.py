@@ -142,6 +142,18 @@ def merge(data, evidence):
                     "sales_responsibility_qty","sales_trial","warehouse_quantities","analysis_state"):
             row.pop(key, None)
         items = [evidence[sid,rule] for rule in DIRECTION]
+        row["rule_evidence"] = {
+            i["rule_id"]: {k:i[k] for k in ("status", "evidence", "facts", "warehouse_quantities") if k in i}
+            for i in items
+        }
+        trial = items[2].get("sales_trial")
+        if trial:
+            row["rule_evidence"]["R05"].update(
+                total=format(sum(number(p["balance"]) for p in trial["parts"]), "f"),
+                balances={p["province"]:p["balance"] for p in trial["parts"]})
+        for field in ("product_name", "product_category"):
+            if items[0].get(field):
+                row[field] = items[0][field]
         row.pop("product_visible_month_difference",None)
         if type(items[0].get("visible_month_difference")) is int:
             row["product_visible_month_difference"]=items[0]["visible_month_difference"]

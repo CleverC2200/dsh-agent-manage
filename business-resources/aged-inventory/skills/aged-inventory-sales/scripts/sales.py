@@ -146,6 +146,9 @@ def run(args):
             note.append("单据日期待核实")
         note.append("见 r04.json")
         add("R04", status, "；".join(note), [r["province"] for r in returns if r.get("province")])
+        if batch in completed:
+            out[-1]["facts"] = dict(count=len(matched), documents=[str(r["id"]) for r in matched[:3]],
+                                    unknown=any(r["kind"] == "unknown" for r in matched), window=window)
         key = plan_key(row)
         lines = balances.get(key)
         positives = [r for r in lines or [] if r["status"] == "positive"]
@@ -171,6 +174,8 @@ def run(args):
                 note.append("部分省区或计划字段缺证")
         note.append("见 r05.json")
         add("R05", state, "；".join(note), [r["province"] for r in positives])
+        if lines is not None:
+            out[-1]["facts"] = dict(count=material_count)
         if positives and all(r["status"] != "insufficient" for r in lines):
             out[-1]["sales_trial"] = trial_allocation(str(row["live_qty"]), positives)
         authorization = row.get("sales_allocation_basis") or {}
