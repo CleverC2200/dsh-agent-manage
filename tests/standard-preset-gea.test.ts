@@ -73,6 +73,26 @@ it('selects the base inventory resource into a complete standard Session without
   const selection = await resources.select('gea-html-inventory-aqkc', new AbortController().signal)
   const standard = await agentOn(ctx, 'base-reference', 'standard')
   const agent = await agentOn(ctx, 'base-inventory', selection.preset, await history(100))
+  const lookup = { scope: agent, cwd: home }
+  expect(await ctx.skills.get('genui', lookup)).toBeUndefined()
+  ctx.skills.registerProvider(() => ({
+    name: 'dsh-genui',
+    async list() {
+      return ['genui', 'unrelated'].map(name => ({
+        name,
+        description: name,
+        provider: 'dsh-genui',
+        source: 'bundled' as const,
+        rank: 600,
+        invocation: { modelInvocable: true, userInvocable: true }
+      }))
+    },
+    async get(candidate) {
+      return { ...candidate, content: 'GenUI component reference' }
+    }
+  }))
+  expect(await ctx.skills.get('genui', lookup)).toMatchObject({ content: 'GenUI component reference', invocation: { modelInvocable: true } })
+  expect(await ctx.skills.get('unrelated', lookup)).toMatchObject({ invocation: { modelInvocable: false } })
   expect(
     ctx.tools
       .schemas(agent)
@@ -102,6 +122,9 @@ it('selects the base inventory resource into a complete standard Session without
   const compact = await ctx.commands.execute(agent, '/compact', [], new AbortController().signal)
   expect(compact?.result).toMatchObject({ kind: 'success', text: expect.stringMatching(/^Compacted/) })
   await record('base-inventory-capabilities', { selection, tools: ctx.tools.schemas(agent).map(row => row.name), commands: ctx.commands.list(agent), compact: compact?.result })
+  await resources.savePlugin({ id: resource.id, skills: [] })
+  const customized = await agentOn(ctx, 'custom-inventory', selection.preset)
+  expect(await ctx.skills.get('genui', { scope: customized, cwd: home })).toMatchObject({ invocation: { modelInvocable: false } })
 })
 
 it('retains official tools and executes general work after the GEA business call allowance is spent', async () => {
