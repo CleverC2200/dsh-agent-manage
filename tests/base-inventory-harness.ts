@@ -115,6 +115,12 @@ export async function baseInventoryHarness(input: BusinessPresetHarnessInput = {
         id: body.id,
         result: {
           tools: [
+            ...['weknora_list_knowledge_bases', 'weknora_ask'].map(name => ({
+              name,
+              description: name,
+              _meta: { sourceType: 'MCP', sourceCode: 'mcp.weknora' },
+              inputSchema: { type: 'object', properties: {} }
+            })),
             {
               name: 'inspect_cube_model',
               description: 'Inspect the authorized model.',

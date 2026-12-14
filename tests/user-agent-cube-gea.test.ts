@@ -73,7 +73,7 @@ it('publishes only Cube schemas into a personal Core Session and its restricted 
   expect(JSON.stringify(assembled)).not.toMatch(/fixture-identity-secret|fixture-delegation-secret/)
 })
 
-it('keeps two configured strategies independent while sharing the Workbench tools without another preset', async () => {
+it('gives new personal Agents authorized Workbench tools by default and respects individual opt-outs', async () => {
   const { WORKBENCH_SOURCE_REF, WORKBENCH_AGENT_CODE } = await import('preset-integration-gea/host/shared-agent')
   const f = await baseInventoryHarness({ personalAgents: true, businessConfig: { analysisAgentCode: WORKBENCH_AGENT_CODE } })
   const agents = f.userAgents!
@@ -87,14 +87,16 @@ it('keeps two configured strategies independent while sharing the Workbench tool
   const a = await agents.save({ name: 'Strategy A', description: '', prompt: 'STRATEGY_A_PROMPT', enabled: true })
   const b = await agents.save({ name: 'Strategy B', description: '', prompt: 'STRATEGY_B_PROMPT', enabled: true })
   await agents.saveSkills(a.id, [{ kind: 'personal', name: 'strategy-a', description: 'A rules', content: 'STRATEGY_A_RULES', enabled: true }])
-  await agents.saveCube(a.id, { sourceRef: WORKBENCH_SOURCE_REF, enabled: true })
-  await agents.saveCube(b.id, { sourceRef: WORKBENCH_SOURCE_REF, enabled: true })
+  expect(a.cube).toEqual({ sourceRef: WORKBENCH_SOURCE_REF, enabled: true })
+  expect(b.cube).toEqual(a.cube)
   const first = await agentOn(f.ctx, 'shared-strategy-a', a.preset)
   const second = await agentOn(f.ctx, 'shared-strategy-b', b.preset)
   await f.login(false)
   const assemble = (agent: typeof first) => f.ctx.systemPrompt.assemble({ scope: agent, agent } as never)
   const firstPrompt = await assemble(first)
   const secondPrompt = await assemble(second)
+  const sharedTools = ['inspect_cube_model', 'query_business_data', 'weknora_list_knowledge_bases', 'weknora_ask'].map(name => `mcp__gea-gateway__${name}`)
+  expect(firstPrompt.tools.map(row => row.name)).toEqual(expect.arrayContaining(sharedTools))
   expect(JSON.stringify(firstPrompt.sections)).toContain('STRATEGY_A_PROMPT')
   expect(JSON.stringify(firstPrompt.sections)).not.toContain('STRATEGY_B_PROMPT')
   expect(JSON.stringify(secondPrompt.sections)).toContain('STRATEGY_B_PROMPT')
@@ -107,7 +109,9 @@ it('keeps two configured strategies independent while sharing the Workbench tool
   expect(() => f.business.assertExecutionAllowed(WORKBENCH_AGENT_CODE, 'submit')).toThrow('GEA_CAPABILITY_EFFECT_NOT_ALLOWED')
   expect(JSON.stringify(await f.execute('gea_workbench_apply', {}, first))).toContain('GEA_BUSINESS_PROFILE_REQUIRED')
   await agents.saveCube(a.id, { sourceRef: WORKBENCH_SOURCE_REF, enabled: false })
-  expect(f.ctx.tools.schemas(first).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.schemas(first).filter(row => sharedTools.includes(row.name))).toHaveLength(0)
+  await agents.saveCube(a.id, null)
+  expect((await agents.save({ ...a, prompt: 'UPDATED_STRATEGY_A' })).cube).toBeUndefined()
   await assemble(second)
   expect(JSON.stringify(await f.query(undefined, second))).toContain('42')
   await release()
