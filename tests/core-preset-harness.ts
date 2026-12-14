@@ -220,7 +220,7 @@ export async function presetHarness(options: PresetHarnessOptions = {}) {
   }
   onTestFinished(async () => {
     await ctx?.fiber.dispose()
-    if (!options.home) await rm(home, { recursive: true, force: true })
+    if (!options.home) await rm(home, { recursive: true, force: true, maxRetries: 5 })
   })
   return { ctx: await start(), start, home, profile, startupMessages }
 }
