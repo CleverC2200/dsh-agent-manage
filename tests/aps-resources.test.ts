@@ -40,7 +40,7 @@ it('selects original APS profile with unique Manage analysis sources and refuses
     }
   }
   const resources = new BusinessResources(host as unknown as ConstructorParameters<typeof BusinessResources>[0], join(temporary, 'selected.json'))
-  const skills = ['plan-operations-weekly-report', 'answer-visualization', 'order-satisfaction-analysis']
+  const skills = ['plan-operations-weekly-report', 'plan-operations-daily-report', 'answer-visualization', 'order-satisfaction-analysis']
   try {
     await resources.register([
       {
