@@ -119,10 +119,11 @@ export class UserAgents {
     return this.write(async () => {
       const previous = value.id ? this.find(value.id) : undefined
       if (previous?.source?.importPending && value.enabled) throw Error('AGENT_SOURCE_IMPORT_INCOMPLETE')
+      const workbench = previous ? undefined : this.ctx.agentResources.cubeSource('gea-workbench-tools')
       const agent: UserAgentConfig = {
         ...value,
         skills: previous?.skills ?? [],
-        ...(previous?.cube ? { cube: previous.cube } : {}),
+        cube: workbench ? { sourceRef: workbench.sourceRef, enabled: true } : previous?.cube,
         id: previous?.id ?? randomUUID(),
         revision: (previous?.revision ?? 0) + 1,
         ...(previous?.source ? { source: previous.source } : {})
