@@ -12,18 +12,21 @@ const complete = (shares: MpsQuantity[]) =>
   shares.every(value => valid(value) && value <= 1 + 1e-8) && Math.abs(shares.reduce<number>((sum, value) => sum + (value ?? 0), 0) - 1) <= 1e-8
 
 export function splitSourceFallback(rows: MpsWorkflowRow[]) {
-  const weights = new Map<MpsWorkflowRow, { share: number; groupShare: number }>()
+  const weights = new Map<MpsWorkflowRow, { share: number; groupShare: number; sources: string[] }>()
   type Layer = 'groupShare' | 'skuShare' | 'baseShare'
   const partition = (branches: MpsWorkflowRow[][], layer: Layer, reportParent: number, historyParent: number) => {
     const report = branches.map(([row]) => row.reportLayers[layer])
     const history = branches.map(([row]) => row.historyLayers[layer])
     const reportComplete = complete(report)
     const historyComplete = complete(history)
+    const label = { groupShare: '物料组', skuShare: 'SKU', baseShare: '基地' }[layer]
+    const source = reportComplete && historyComplete ? [] : [label + (reportComplete ? '仅用提报占比' : historyComplete ? '仅用历史占比' : '两侧占比均不可用，拆分为0')]
     return branches.map((branch, index) => {
       const reportShare = reportComplete ? report[index] : historyComplete ? history[index] : null
       const historyShare = historyComplete ? history[index] : reportComplete ? report[index] : null
       return {
         branch,
+        source,
         report: reportParent * (reportShare ?? 0),
         history: historyParent * (historyShare ?? 0)
       }
@@ -39,7 +42,7 @@ export function splitSourceFallback(rows: MpsWorkflowRow[]) {
     for (const sku of partition(skus, 'skuShare', group.report, group.history)) {
       const bases = sku.branch.map(row => [row])
       for (const base of partition(bases, 'baseShare', sku.report, sku.history)) {
-        weights.set(base.branch[0], { share: base.report + base.history, groupShare })
+        weights.set(base.branch[0], { share: base.report + base.history, groupShare, sources: [...group.source, ...sku.source, ...base.source] })
       }
     }
   }
@@ -48,7 +51,7 @@ export function splitSourceFallback(rows: MpsWorkflowRow[]) {
     const byRow = new Map(rows.map((row, index) => [row, fallback[index] ?? 0]))
     for (const group of groups) {
       const groupShare = group.reduce((sum, row) => sum + (byRow.get(row) ?? 0), 0)
-      for (const row of group) weights.set(row, { share: byRow.get(row) ?? 0, groupShare })
+      for (const row of group) weights.set(row, { share: byRow.get(row) ?? 0, groupShare, sources: [fallback === reportShares ? '仅用提报占比' : '仅用历史占比'] })
     }
   }
   return weights
