@@ -639,6 +639,7 @@ export class BusinessResources {
     if (unchanged && !audit) return
     if (!unchanged) {
       await this.unmount(id)
+      const inherited = d.inheritSkills ? { inheritSkills: true } : { inheritGenui: true }
       const definition = await composeStandardPreset(
         this.ctx.agentPresets,
         { id, name: d.presetName ?? d.profile.label, description: promptDescription(d), ...(d.order === undefined ? {} : { order: d.order }) },
@@ -649,7 +650,7 @@ export class BusinessResources {
             {
               id: 'user-agent-skills',
               name: 'dsh-agent-manage/user-agent-skills',
-              config: { skills, ...(d.inheritSkills && !override?.skills ? { inheritSkills: true } : {}) }
+              config: override?.skills ? { skills } : { skills, ...inherited }
             }
           ]
         }

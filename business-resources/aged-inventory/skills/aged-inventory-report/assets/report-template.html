@@ -2,6 +2,7 @@
 <!-- aged-inventory-report-template: 1 -->
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>大日期库存分析报告 · __SNAPSHOT__</title>
+<script type="application/json" id="report-summary">__REPORT_SUMMARY__</script>
 <style>
 :root {
   --canvas:#f7f8fa; --surface:#fff; --muted-surface:#f5f6f8; --hover-surface:#fffafb;
@@ -67,16 +68,61 @@ td.num,th.num {text-align:right; white-space:nowrap; font-variant-numeric:tabula
 .summary {min-width:510px}
 .summary th:first-child {width:23%}
 .summary th:nth-child(2) {width:10%}
+.pending-summary td {background:#fff9ef}
+.pending-summary button,.pending-summary .num,#detail .pending-qty {color:#92550e; font-weight:700}
 td.basis {color:var(--body)}
-#detail {min-width:990px}
-#detail td:nth-child(3),#detail td:nth-child(4) {white-space:nowrap}
-#detail td:nth-child(2) {min-width:150px; font-weight:600}
-#detail td:nth-child(8) {min-width:112px}
-#detail td:nth-child(9) {width:29%; overflow-wrap:anywhere}
-.status-label {display:inline-block; border-radius:999px; padding:2px 8px; background:var(--neutral-soft); color:var(--neutral); font-size:10px; line-height:1.4; font-weight:600}
-#detail details {margin-top:4px; color:var(--body); font-size:11px}
-#detail summary {width:fit-content; cursor:pointer; color:var(--neutral)}
-#detail summary:hover {color:var(--brand-hover)}
+.scroll[aria-label="大日期产品列表明细"] {max-height:65vh}
+#detail {min-width:1760px; border-collapse:separate; border-spacing:0}
+#detail th {position:sticky; top:0; z-index:1; font-size:12px}
+#detail th,#detail td {padding:9px 10px}
+#detail td {overflow-wrap:anywhere}
+#detail td:nth-child(2),#detail td:nth-child(8),#detail td:last-child {white-space:nowrap}
+#detail td:nth-child(3),#detail td:nth-child(9) {min-width:114px}
+#detail td:nth-child(4) {min-width:118px; font-weight:700}
+#detail th:nth-child(4),#detail td:nth-child(4) {position:sticky; left:0; box-shadow:1px 0 var(--divider)}
+#detail th:nth-child(4) {z-index:2}
+#detail td:nth-child(4) {background:var(--surface)}
+#detail tr:hover td:nth-child(4) {background:var(--hover-surface)}
+.allocation-totals {color:var(--body); margin-bottom:10px; font-variant-numeric:tabular-nums}
+#detail td:nth-child(5) {min-width:192px; max-width:260px}
+#detail td:nth-child(6) {min-width:130px; max-width:260px}
+#detail td:nth-child(7) {min-width:166px}
+#detail td.num:not(:empty) {background:var(--brand-soft); color:var(--brand-hover); font-weight:700}
+#detail small {display:block; color:var(--neutral); font-size:11px; font-weight:400}
+.see-proof {color:var(--brand-hover); border-color:var(--hover-border); font-size:12px}
+#proof {padding:0; border:none; border-radius:14px; width:min(730px,calc(100vw - 24px)); max-width:none; max-height:90vh; color:var(--text); box-shadow:0 20px 70px #19202e33}
+#proof[open] {display:flex; flex-direction:column}
+#proof::backdrop {background:#18223059}
+#proof header {display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:18px 22px 14px; border-bottom:1px solid var(--border)}
+#proof h2 {font-size:17px;overflow-wrap:anywhere}
+#proof-meta,.check-note,.rule-code {color:var(--neutral); font-size:12px}
+#proof-meta {margin-top:5px}
+#close-proof {flex:none; padding:7px 12px}
+#proof-body {overflow:auto; overscroll-behavior:contain; padding:16px 22px; font-size:13px; line-height:1.7; overflow-wrap:anywhere}
+.decision {background:var(--muted-surface); border-radius:10px; padding:12px 14px}
+.decision-title {font-size:14px}
+#proof-body p {margin:4px 0}
+.review-warning {color:#92550e}
+.check {padding:14px 0; border-bottom:1px solid var(--divider)}
+.check:last-child {border:none; padding-bottom:2px}
+.check-title {display:flex; align-items:center; gap:8px; margin:0 0 6px; font-size:14px}
+.badge {background:var(--neutral-soft); color:var(--neutral); border-radius:5px; padding:1px 7px; font-size:11px}
+.badge.chosen {background:var(--brand-soft); color:var(--brand-hover)}
+.rule-code {margin-left:auto; font-weight:400}
+.source {display:flex; flex-wrap:wrap; gap:2px 10px; align-items:center; color:var(--body); font-size:12px; margin-top:6px}
+.source code {font-size:11px; background:var(--muted-surface); border-radius:4px; padding:1px 5px; user-select:all}
+#proof summary {cursor:pointer; color:var(--neutral); font-size:12px; margin-top:6px; width:fit-content}
+#proof .split summary {color:var(--brand-hover); font-weight:600}
+.split table {background:var(--surface); font-size:12px; margin:8px 0}
+.split :is(td,th) {text-align:right; padding:6px 8px}
+.split :is(td,th):first-child {text-align:left}
+.selected-party {font-weight:700; background:var(--brand-soft)}
+.audit p {color:var(--body); font-size:12px; padding:8px 10px; background:var(--muted-surface); border-radius:6px}
+@media(max-width:560px) {
+  #proof header,#proof-body {padding:12px}
+  .decision {padding:10px}
+  .split :is(td,th) {padding:4px}
+}
 .pager {display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap; border-top:1px solid var(--divider); padding:8px 12px}
 #result-count {margin-right:4px; color:var(--body); font-variant-numeric:tabular-nums}
 .note {border-top:1px solid var(--divider); padding:8px 12px; color:var(--body); font-size:10px; line-height:1.4}
@@ -103,9 +149,9 @@ td.basis {color:var(--body)}
 <dl class="metrics">__METRICS__</dl>
 <section class="report-section" aria-labelledby="summary-title"><div class="bar"><div class="title-block"><h2 id="summary-title">责任方汇总</h2><p class="section-meta">__ROW_COUNT__ 条库存明细 · 点击责任方筛选下方列表</p></div></div><div class="panel">
 <div class="scroll" tabindex="0" role="region" aria-label="责任方汇总表"><table class="summary"><thead><tr><th>责任方</th><th class="num">条数</th><th>判定依据</th></tr></thead><tbody>__SUMMARY_ROWS__</tbody></table></div>
-<p class="note">每条明细最多计入一个责任方。候选线索需复核。 __COVERAGE__</p></div></section>
-<section class="report-section" aria-labelledby="detail-title"><div class="bar"><div class="title-block"><h2 id="detail-title">大日期产品列表</h2><p class="section-meta">按货龄降序 · 每条库存记录一行</p></div><div class="controls">
-<input id="query" type="search" aria-label="搜索产品、编码、批次、仓库或二级责任方" placeholder="搜索产品、批次或二级责任方">
+<p class="note">汇总按来源库存 ID 去重，候选责任待复核。 __COVERAGE__</p></div></section>
+<section class="report-section" aria-labelledby="detail-title"><div class="bar"><div class="title-block"><h2 id="detail-title">大日期产品列表</h2><p class="section-meta">同一批次按责任方分行 · 55–60 天和待分配数量列在责任方下方，不计入右侧四档</p></div><div class="controls">
+<input id="query" type="search" aria-label="搜索产品、编码、批次、仓库或分配责任方" placeholder="搜索产品、批次或分配责任方">
 <div id="category-picker">
   <select id="category" hidden><option value="">全部责任方</option></select>
   <button id="category-trigger" type="button" class="selector-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="category-menu">
@@ -113,13 +159,21 @@ td.basis {color:var(--body)}
   </button>
   <div id="category-menu" class="selector-menu" role="listbox" aria-label="责任方" hidden></div>
 </div></div></div>
-<div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="大日期产品列表明细"><table id="detail"><thead><tr><th class="num">序号</th><th>产品名称</th><th>产品编码</th><th>__BATCH_LABEL__</th><th>仓库</th><th class="num">货龄（天）</th><th class="num">现存量</th><th>责任方</th><th>分析原因／证据</th></tr></thead>
+<p class="allocation-totals">__ALLOCATION_TOTALS__</p>
+<div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="大日期产品列表明细"><table id="detail"><thead><tr><th scope="col">产品品类</th><th scope="col">基地</th><th scope="col">库存位置</th><th scope="col">分配责任方</th><th scope="col">原因</th><th scope="col">证据</th><th scope="col">产品物料名称</th><th scope="col">产品编码</th><th scope="col">产品名称</th><th scope="col">分配产品批次</th><th scope="col" class="num">分配61-90天</th><th scope="col" class="num">分配91-120天</th><th scope="col" class="num">分配121-180天</th><th scope="col" class="num">分配181天以上</th><th scope="col">生产日期</th></tr></thead>
 <tbody id="rows"></tbody></table></div>
 <div class="pager"><span id="result-count" role="status"></span><button id="previous">上一页</button><button id="next">下一页</button></div>
 </div></section></main>
+<dialog id="proof" aria-labelledby="proof-title">
+<header><div><h2 id="proof-title"></h2><p id="proof-meta"></p></div><button type="button" id="close-proof" autofocus>关闭</button></header>
+<div id="proof-body" tabindex="0"></div>
+</dialog>
 <script type="application/json" id="report-data">__REPORT_DATA__</script>
 <script>
-const data = JSON.parse(document.querySelector('#report-data').textContent);
+const stocks = JSON.parse(document.querySelector('#report-data').textContent);
+const data = stocks.flatMap(row => row.parts.map(part => ({
+  row, part, group: part.pending && part.quantity ? '待分配' : row.direction
+})));
 const $ = id => document.getElementById(id);
 const query = $('query'), category = $('category'), table = $('rows');
 const previous = $('previous'), next = $('next'), count = $('result-count');
@@ -219,69 +273,256 @@ window.addEventListener('resize', () => { if (!categoryMenu.hidden) positionCate
 window.addEventListener('scroll', event => {
   if (!categoryMenu.hidden && event.target !== categoryMenu) positionCategory();
 }, true);
+function append(parent, tag, value) {
+  const element = document.createElement(tag);
+  element.textContent = value;
+  parent.append(element);
+  return element;
+}
+const snapshotDay='__SNAPSHOT__';
+const sources = {
+  stock:['历史库龄查询报表','库存记录','agents_scm_inventory_age_detail_d'],
+  product:['产品主数据','产品主数据','agents_dim_material_prod_sales_info_d'],
+  inbound:['入库日报表','入库记录','agents_scm_material_batch_in_detail'],
+  plan:['客户计划执行情况表','客户计划执行情况记录','dws_scm_cust_plan_exe'],
+  output:['产销存报表','产销存记录','agents_scm_stock_detail_d'],
+};
+const checks = {
+  R03:['新品认定','inbound','product'], R04:['非质量退货','inbound'],
+  R05:['省区销售计划','plan'], R06:['生产与销售达成率','output'], R07:['同批库存变化','stock'],
+};
+const fmt = v => v == null || !Number.isFinite(+v) ? '待核实' :
+  Number(v).toLocaleString('zh-CN',{maximumFractionDigits:12});
+const month = v => String(v).slice(0,7);
+// Earlier receipts contain the same business values only in the audit text.
+function factsFor(code, check) {
+  if (check.facts) return check.facts;
+  const raw = check.evidence || '';
+  const take = re => raw.match(re)?.[1];
+  if (code==='R03') return {first:take(/历史首次入库 (\d{4}-\d\d-\d\d)/),document:take(/首笔入库单据 ([^，]+)/)};
+  if (code==='R04') return {window:take(/入库窗口 ([^；]+)/),count:take(/匹配 (\d+) 条/),
+    documents:take(/（ID ([^）]+)/)?.replace(/ 等$/,'').split('、'),unknown:raw.includes('ASN 类型含义待核实')};
+  if (code==='R05') return {count:take(/该物料计划 (\d+) 行/)};
+  if (code==='R06') {
+    const m = raw.match(/有效日期 (\S+?)，记录 ([^，]+)，生产 ([^/]+)\/([^、]+)、销售 ([^/]+)\/([^。]+)/);
+    if (m) return {cutoff:m[1],id:m[2],pa:m[3],pp:m[4],sa:m[5],sp:m[6]};
+  }
+  if (code==='R07') return {previous:take(/比较 (\d{4}-\d\d-\d\d)/),net:take(/基地工厂仓净增 ([^。]+)/)};
+  return {};
+}
+function explainCheck(code,row) {
+  const check = row.checks[code], f = factsFor(code,check);
+  const hit = check.status==='hit', gap = check.status==='gap';
+  const result = {code, status:check.status, text:'', note:'', gap:'', raw:check.evidence};
+  if (code==='R03') {
+    const diff = (a,b) => (Number(a.slice(0,4))-Number(b.slice(0,4)))*12+Number(a.slice(5,7))-Number(b.slice(5,7));
+    const distance = f.first && row.production.length>=10 ? diff(row.production,f.first) : NaN;
+    result.text = f.first ? '该产品首次入库于 '+f.first+'，本批生产于 '+row.production+'。' : '首次入库日期待核实。';
+    if (gap) result.gap = distance<0 ? '生产月早于首次入库月，需核对两个日期' :
+      distance===3 ? '生产月与首次入库月相差 3 个月，需确认是否按新品处理' : '需核对首笔入库单和生产日期';
+    else if (Number.isFinite(distance)) result.text += (distance===0?'两者在同一个月':'两者相差 '+distance+' 个自然月')+'，'+(hit?'符合':'超出')+'新品认定范围（0–2 个月）。';
+    result.note = [f.document && '首笔入库单 '+f.document, '产品品类 '+row.category].filter(Boolean).join(' · ');
+  } else if (code==='R04') {
+    result.text = f.count != null ? '同仓、同物料、同质检批次查到 '+f.count+' 条入库记录。' : '';
+    if (gap) result.gap = f.unknown ? '入库单类型（ASN）含义未核实，暂不能判断是否为非质量退货' : '需核对入库单据及退货类型';
+    else result.text += hit ? '有单据符合非质量退货条件。' : '未发现符合条件的非质量退货。';
+    result.note = [f.window, f.documents?.length && '入库记录 ID '+f.documents.join('、')+(+f.count>f.documents.length?' 等':'')].filter(Boolean).join(' · ');
+  } else if (code==='R05') {
+    const count = Object.keys(check.balances || {}).length;
+    result.text = row.base+'基地 '+month(row.production)+'，'+(f.count!=null?'该物料有 '+fmt(f.count)+' 条计划记录。':'')+
+      (count ? count+' 个省区仍有未完成计划，合计 '+fmt(check.total)+'。' : hit?'有省区仍有未完成计划。':gap?'':'未查到剩余计划大于零的省区。');
+    if (gap) result.gap='需核对省区、最终计划与累计发货量';
+    result.note='剩余计划＝最终计划－累计发货量。已剔除大区为“供应链中心”的记录。';
+  } else if (code==='R06') {
+    if (f.id) {
+      result.text='累计生产 '+fmt(f.pa)+'，生产计划 '+fmt(f.pp)+'。累计发货 '+fmt(f.sa)+'，销售计划 '+fmt(f.sp)+'。';
+      result.note='截至 '+f.cutoff+' · 产销存记录 ID '+f.id;
+      if (!gap && +f.pp>0 && +f.sp>0) {
+        const delta = (f.pa/f.pp-f.sa/f.sp)*100;
+        result.text+='生产达成率'+(delta>0?'高于':delta<0?'低于':'等于')+'销售达成率'+(delta?' '+fmt(Math.abs(delta).toFixed(2))+' 个百分点':'')+'，'+(hit?'超过':'未超过')+' 20 个百分点的判定标准。';
+      }
+      if (gap) result.gap=+f.pp===0 && +f.pa>0 ? '生产计划为零但有实际产量，需核实是否为计划外生产' :
+        +f.pp===0 || +f.sp===0 ? '计划量为零，无法比较生产与销售达成率' : '需核对计划量和实际完成量';
+    } else if (gap) result.gap='未能确定有效的产销存累计记录，需核对月份和版本';
+  } else if (code==='R07') {
+    const w = check.warehouse_quantities;
+    if (w) result.text=+w.previous_qty===+w.current_qty ? '同仓同批两期库存均为 '+fmt(w.current_qty)+'。' :
+      '同仓同批库存从 '+fmt(w.previous_qty)+(+w.current_qty>+w.previous_qty?' 增至 ':' 降至 ')+fmt(w.current_qty)+'。';
+    if (Number.isFinite(+f.net)) result.text+='基地同批工厂仓库存'+(+f.net>0?'净增 '+fmt(f.net):+f.net<0?'净减 '+fmt(-f.net):'总量不变')+'。';
+    const first=check.evidence.match(/上期最早日期 (\d{4}-\d\d-\d\d)/)?.[1];
+    if (first) result.text+='上期该基地同产品最早生产日期为 '+first+'。';
+    if (gap) result.gap=first ? '需核对本批次是否属于新增早批次' :
+      check.evidence.includes('上期最早日期 None')?'缺少上期同产品最早生产日期，无法判断是否为新增早批次':'两期库存的可比性待核实';
+    result.note=[f.previous && '上期快照 '+f.previous, '工厂仓全部货龄',row.rule==='R07' && row.evidence,
+      check.evidence.includes('单位待核实') && '数量单位待核实'].filter(Boolean).join(' · ');
+  }
+  return result;
+}
+function reasonFor(row,part) {
+  if (part.party==='待分配') return '本批库存 '+row.stock+'，其中 '+part.quantity+' 尚无足够依据分配。';
+  if (!row.checks) return row.reason;
+  if (row.rule==='R03') return row.review.R03.text;
+  if (row.rule==='R04') return '同仓同批的入库记录符合非质量退货条件，销售归属待复核。';
+  if (row.rule==='R05') {
+    const balance = row.checks.R05.balances?.[part.party];
+    if (balance && !part.pending) return part.party+'剩余销售计划为 '+fmt(balance)+'，本行试分 '+part.quantity+'。';
+    return '该产品有省区未完成销售计划，分摊情况待核实。';
+  }
+  if (row.rule==='R06') return '生产与销售达成率之差超过 20 个百分点，需核对生产安排。';
+  if (row.rule==='R07') return row.review.R07.text.split('。')[0]+'。'+(part.pending?'需核定仓库责任量。':'暂列仓库候选量 '+part.quantity+'，需核对出入库流水。');
+  const gaps = Object.values(row.review).filter(v=>v.gap);
+  return gaps.length ? '责任待确认。'+gaps[0].gap+'。' : '各项检查均未找到明确的责任依据。';
+}
+for (const row of stocks) {
+  if (row.checks) row.review=Object.fromEntries(Object.keys(row.checks).map(code=>[code,explainCheck(code,row)]));
+}
+
+const proof = $('proof'), proofBody = $('proof-body');
+function block(parent,tag,name,text='') {
+  const el=append(parent,tag,text);
+  el.className=name;
+  return el;
+}
+function showSource(parent,key) {
+  const [name,object,physical]=sources[key];
+  const line=block(parent,'div','source');
+  append(line,'strong','《'+name+'》');
+  if (object!==name) append(line,'span','BKN · '+object);
+  append(line,'code',physical);
+}
+function showAllocation(parent,row,part) {
+  const plan=row.checks.R05;
+  if (!plan.balances || !plan.balances[part.party] || part.pending) return;
+  const ranked=Object.entries(plan.balances).sort((a,b)=>Number(b[1])-Number(a[1]));
+  const list=block(parent,'details','split');
+  append(list,'summary','查看 '+ranked.length+' 个省区的分摊明细');
+  const grid=append(list,'table','');
+  const head=append(append(grid,'thead',''),'tr','');
+  for (const label of ['省区','剩余计划','占比','试分量']) append(head,'th',label);
+  const body=append(grid,'tbody','');
+  for (const [name,amount] of ranked) {
+    const line=append(body,'tr','');
+    if (name===part.party) line.className='selected-party';
+    append(line,'td',name);
+    append(line,'td',fmt(amount));
+    append(line,'td',(100*amount/plan.total).toFixed(2)+'%');
+    append(line,'td',row.parts.find(p=>p.party===name && !p.pending)?.quantity || '0');
+  }
+}
+function openProof(row,part) {
+  $('proof-title').textContent=row.product+' · '+part.party;
+  $('proof-meta').textContent=[row.base,row.warehouse,row.code,'批次 '+row.batch,row.age+' 天'].join('　·　');
+  proofBody.replaceChildren();
+  const lead=block(proofBody,'div','decision');
+  block(lead,'strong','decision-title',reasonFor(row,part));
+  if (row.rule==='R05' && !part.pending && row.checks?.R05?.balances?.[part.party]) {
+    const p=row.checks.R05, n=Object.keys(p.balances).length;
+    const qty=Number(row.stock.replaceAll(',',''));
+    const rule=Math.floor(qty)<n ? '可分整件数少于省区数，按余额从高到低，每个省区依次分 1，分完为止。' :
+      '按余额占比分配整件，先向下取整，剩余数量优先补给小数余数较大的省区。';
+    append(lead,'p','本省区占剩余计划的 '+(100*p.balances[part.party]/p.total).toFixed(2)+'%。'+
+      rule+(qty%1?'库存中的小数部分归余额最高的省区。':''));
+    showAllocation(lead,row,part);
+  }
+  if (row.review) {
+    const earlier=Object.values(row.review).filter(x=>x.gap && (!row.rule || x.code<row.rule));
+    if (earlier.length && row.rule) block(lead,'p','review-warning','待核实　'+earlier.map(x=>x.gap).join('。')+'。');
+  }
+  const stock=block(proofBody,'section','check');
+  block(stock,'h3','check-title','库存依据');
+  append(stock,'p','快照 '+snapshotDay+'　·　库存记录 ID '+row.id+'　·　拆分前现存量 '+row.stock+'　·　生产日期 '+row.production);
+  if (row.issue) append(stock,'p','问题编号 '+row.issue);
+  showSource(stock,'stock');
+  if (!row.review) {
+    append(stock,'p',row.evidence);
+    const keys=new Set();
+    for (const [rule, [, ...references]] of Object.entries(checks)) {
+      if (row.rule===rule || row.evidence.includes(rule)) references.forEach(key=>keys.add(key));
+    }
+    keys.delete('stock');
+    keys.forEach(key=>showSource(stock,key));
+  }
+  else {
+    const ordered=Object.values(row.review).sort((a,b)=>Number(b.code===row.rule)-Number(a.code===row.rule));
+    for (const item of ordered) {
+      const [name,...refs]=checks[item.code];
+      const section=block(proofBody,'section','check');
+      const title=block(section,'h3','check-title',name);
+      const primary=item.code===row.rule && !part.pending;
+      block(title,'span',primary?'badge chosen':'badge',primary?'本行依据':item.status==='gap'?'待核实':item.status==='hit'?'另有线索':'未命中');
+      block(title,'small','rule-code',item.code);
+      if (item.text) append(section,'p',item.text);
+      if (item.gap) block(section,'p','review-warning',item.gap+'。');
+      if (item.note) block(section,'p','check-note',item.note);
+      for (const key of refs) showSource(section,key);
+      const raw=block(section,'details','audit');
+      append(raw,'summary','查看取证原文');
+      append(raw,'p',item.raw);
+    }
+  }
+  proof.showModal();
+  proofBody.scrollTop=0;
+}
+$('close-proof').addEventListener('click',()=>proof.close());
+proof.addEventListener('click',event=>{
+  if (event.target!==proof) return;
+  const box=proof.getBoundingClientRect();
+  if(event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom) proof.close();
+});
+
 function render() {
   const term = query.value.trim().toLowerCase();
-  const matches = data.filter(row =>
-    (!category.value || row[7] === category.value) &&
-    (!term || [...row.slice(1,5), row[13]].some(value => value.toLowerCase().includes(term))));
+  const matches = data.filter(({row,part,group}) =>
+    (!category.value || group === category.value) &&
+    (!term || [row.category,row.base,row.warehouse,row.warehouseCode,row.material,row.code,
+      row.product,row.batch,row.production,group,part.party].some(v => String(v).toLowerCase().includes(term))));
   const pages = Math.ceil(matches.length / perPage);
   page = Math.min(Math.max(page, 1), Math.max(pages, 1));
   const fragment = document.createDocumentFragment();
-  for (const item of matches.slice((page-1)*perPage,page*perPage)) {
+  for (const {row,part} of matches.slice((page-1)*perPage,page*perPage)) {
     const tr = document.createElement('tr');
-    for (const [index, value] of item.slice(0,9).entries()) {
-      const cell = document.createElement('td');
-      cell.textContent = value;
-      if ([0,5,6].includes(index)) cell.classList.add('num');
-      if (index === 7 && value) {
-        const badge = document.createElement('span');
-        badge.className = 'status-label';
-        badge.textContent = value;
-        cell.replaceChildren(badge);
-        const responsibilityDetail = document.createElement('div');
-        responsibilityDetail.textContent = item[13];
-        cell.append(responsibilityDetail);
-        if (item[14]) {
-          const salesDetail = document.createElement('div');
-          salesDetail.textContent = item[14];
-          cell.append(salesDetail);
-        }
-        for (const line of item[15] ?? []) {
-          const warehouseDetail = document.createElement('div');
-          warehouseDetail.textContent = line;
-          cell.append(warehouseDetail);
-        }
-      }
-      if (index === 7 && !value) cell.textContent = '—';
-      if (index === 8) {
-        if (!item[7] || item[12] === '待复核（候选线索）') {
-          const status = document.createElement('div');
-          status.className = 'section-meta';
-          status.textContent = item[12];
-          cell.prepend(status);
-        }
-        const details = document.createElement('details');
-        const label = document.createElement('summary');
-        label.textContent = '记录与证据';
-        const evidence = document.createElement('div');
-        evidence.textContent = ['来源库存 ID '+item[9],item[10]?'问题编号 '+item[10]:'',item[11]].filter(Boolean).join(' · ');
-        details.append(label,evidence);
-        cell.append(details);
-      }
-      tr.append(cell);
+    const cell = value => append(tr, 'td', value);
+    cell(row.category);
+    cell(row.base);
+    const location = cell(row.warehouse);
+    if (row.warehouseCode && !row.warehouse.includes(row.warehouseCode)) append(location,'small',row.warehouseCode);
+    const party = cell(part.party);
+    if (part.pending) {
+      if (part.quantity) block(party,'small','pending-qty',row.age + ' 天 · 待分配 ' + part.quantity);
+      else append(party,'small','责任量待核实');
+    } else {
+      append(party,'small',row.direction + ' · ' + (row.status.startsWith('待复核') ? '候选' : row.status));
+      if (row.bucket < 0) append(party,'small',row.age + ' 天 · 数量 ' + part.quantity);
     }
+    const reasonCell=cell(reasonFor(row,part));
+    if (row.review && row.rule && !part.pending) {
+      const missing=Object.values(row.review).filter(x=>x.code<row.rule && x.gap).map(x=>checks[x.code][0]);
+      if (missing.length) append(reasonCell,'small','待核实 · '+missing.join('、'));
+    }
+    const proofCell=cell('');
+    const proofButton=block(proofCell,'button','see-proof','查看证据');
+    proofButton.setAttribute('aria-haspopup','dialog');
+    proofButton.addEventListener('click',()=>openProof(row,part));
+    append(proofCell,'small','货龄 '+row.age+' 天');
+    cell(row.material);
+    cell(row.code);
+    cell(row.product);
+    cell(row.batch);
+    for (let i=0; i<4; i++) cell(!part.pending && row.bucket === i ? part.quantity : '').className='num';
+    cell(row.production);
     fragment.append(tr);
   }
   if (!matches.length) {
     const tr = document.createElement('tr'), td = document.createElement('td');
-    td.colSpan=9;
+    td.colSpan=15;
     td.className='empty';
     td.textContent='当前筛选无匹配记录';
     tr.append(td);
     fragment.append(tr);
   }
   table.replaceChildren(fragment);
-  count.textContent = '共 '+matches.length.toLocaleString('zh-CN')+' 条 · 第 '+(pages?page:0)+' / '+pages+' 页';
+  table.closest(".scroll").scrollTop = 0;
+  count.textContent = '共 '+matches.length.toLocaleString('zh-CN')+' 行 · 第 '+(pages?page:0)+' / '+pages+' 页';
   for (const button of document.querySelectorAll('.summary-filter')) {
     button.setAttribute('aria-pressed', String(category.value === button.dataset.category));
   }

@@ -2,13 +2,16 @@ import { join } from 'node:path'
 import { realpath } from 'node:fs/promises'
 import { FileSystemSkillProvider } from '@deepseek-ai/dsh-skill-filesystem'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SkillCandidate, SkillDefinition, SkillLookupOptions } from '@deepseek-ai/dsh-skill'
+import type { SkillCandidate, SkillDefinition, SkillLookupOptions, SkillSummary } from '@deepseek-ai/dsh-skill'
 import type { UserAgentSkill } from '../contracts/user-agents.js'
 
 export const inject = ['skills']
-export function apply(ctx: Context, config: { skills: UserAgentSkill[]; inheritSkills?: boolean }): void {
+export function apply(ctx: Context, config: { skills: UserAgentSkill[]; inheritSkills?: boolean; inheritGenui?: boolean }): void {
   const provider = 'user-agent-skills'
   const selected = new Map(config.skills.map(skill => [skill.name, skill]))
+  const canInherit = (source: SkillSummary) =>
+    (config.inheritSkills && source.provider !== 'business-resource') ||
+    (config.inheritGenui && source.name === 'genui' && source.provider === 'dsh-genui' && source.source === 'bundled')
   ctx.skills.registerProvider(control => {
     const directories = config.skills
       .filter(skill => skill.directory)
@@ -29,7 +32,7 @@ export function apply(ctx: Context, config: { skills: UserAgentSkill[]; inheritS
         const candidates: SkillCandidate[] = sources.map(source => {
           const choice = selected.get(source.name)
           const enabled =
-            (!choice && config.inheritSkills && source.provider !== 'business-resource') ||
+            (!choice && canInherit(source)) ||
             (!choice?.directory &&
               choice?.enabled === true &&
               choice.kind === 'reference' &&
@@ -90,9 +93,9 @@ export function apply(ctx: Context, config: { skills: UserAgentSkill[]; inheritS
       },
       async get(candidate: SkillCandidate, options: SkillLookupOptions): Promise<SkillDefinition | undefined> {
         const choice = selected.get(candidate.name)
-        if (!choice && config.inheritSkills && (candidate.invocation.modelInvocable || candidate.invocation.userInvocable)) {
+        if (!choice && (candidate.invocation.modelInvocable || candidate.invocation.userInvocable)) {
           const source = await ctx.skills.get(candidate.name, { cwd: options.cwd, signal: options.signal })
-          if (source && source.provider !== 'business-resource') return { ...source, provider }
+          if (source && canInherit(source)) return { ...source, provider }
         }
         if (!choice?.enabled) return { ...candidate, content: '' }
         if (choice.directory) {
