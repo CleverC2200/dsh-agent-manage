@@ -30,6 +30,7 @@ export interface MpsProduct {
   series: string
 }
 export interface MpsQuantityRow {
+  missingAsZero?: boolean
   month: string
   base: string
   code: string
@@ -274,6 +275,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
   const classifyHistory = historyClassification(input.context.month, input.historyPeriods ?? [], input.historyAsOfMonth, historyPool.includes)
   const coefficientKey = (row: Pick<MpsProduct, 'base' | 'code' | 'historyCode'>, source: 'report' | 'history' = 'report') =>
     periodKey({ ...row, code: source === 'history' ? row.historyCode || row.code : row.code, month: input.context.month })
+  const missingReport = new Set(input.report.filter(row => row.missingAsZero).map(periodKey))
   const hasCoefficient = (product: MpsProduct, source: 'report' | 'history') => source === 'history' || reportIndex.has(coefficientKey(product))
   const indexedWeights = groupBy(input.unitWeights ?? [], key)
   const openingIndex = groupBy(input.openingInventory, key)
@@ -642,6 +644,28 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
     }
     if (!duplicate && !identityMissing && !input.sourceIssues.report.length) applyReportFallback(group, options.reportRatios)
     applyHistoryZeroShares(materialGroups.values(), !input.historySourceIssues?.length && (input.historySourceStatus === undefined || input.historySourceStatus === 'ready'))
+    for (const source of ['report', 'history'] as const) {
+      const share = source === 'report' ? 'reportShare' : 'historyShare'
+      const layers = source === 'report' ? 'reportLayers' : 'historyLayers'
+      const unavailable = (row: MpsWorkflowRow) =>
+        source === 'report'
+          ? missingReport.has(coefficientKey(row)) || (!reportIndex.has(coefficientKey(row)) && row.reportShare === null)
+          : !row.historyAudit.shareZeroed && row.historyOwnQuantity === null && row.historyReferenceQuantity === null
+      for (const codes of skuGroups.values()) {
+        const missingGroup = [...codes.values()].every(rows => rows.every(unavailable))
+        for (const rows of codes.values()) {
+          const missingSku = rows.every(unavailable)
+          for (const row of rows.filter(unavailable)) {
+            row[share] = null
+            row[layers].product = null
+            row[layers].baseShare = null
+            if (missingSku) row[layers].skuShare = null
+            if (missingGroup) row[layers].groupShare = null
+            if (!row.missing[share].length) row.missing[share] = [source === 'history' ? '缺有效历史发货记录' : '缺有效提报记录']
+          }
+        }
+      }
+    }
     const canUseSourceFallback = !duplicate && !identityMissing && !(input.sourceIssues.report.length && input.sourceIssues.history.length)
     const sourceFallback = canUseSourceFallback && (!zeroReportCategory || group.some(row => row.historyShare === null)) ? splitSourceFallback(group) : null
     for (const row of group) {
@@ -666,7 +690,8 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
           : null
       const fallback = sourceFallback?.get(row)
       if (fallback) {
-        row.splitBasis = 'scope-source-fallback'
+        if (fallback.sources.length) row.splitBasis = 'scope-source-fallback'
+        row.coefficientFallback = [...row.coefficientFallback, ...fallback.sources]
         row.systemShare = fallback.share
         row.share = fallback.share
         row.groupShare = fallback.groupShare

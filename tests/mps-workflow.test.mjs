@@ -1047,7 +1047,7 @@ test('销售缺行保留为空，历史缺行补0且不阻断另一来源', () =
   const c = result.rows.find(row => row.month === '2026-12' && row.code === 'C')
   assert.equal(a.reportShare, 0.3)
   assert.equal(a.historyShare, 0.6)
-  assert.equal(b.historyShare, 0)
+  assert.equal(b.historyShare, null)
   assert.equal(b.historyAudit.zeroFilled, true)
   assert.equal(c.reportShare, null)
   assert.equal(b.reportShare, 0.7)
@@ -1127,7 +1127,9 @@ test('月度正式归属范围内销售缺行仍待补、历史NULL补0，未证
   assert.equal(result.rows[1].reportQuantity, null)
   assert.equal(result.rows[1].historyQuantity, 0)
   assert.equal(result.rows[1].historyAudit.zeroFilled, true)
-  assert.equal(result.rows[0].share, 1)
+  assert.equal(result.rows[0].share, 0)
+  assert.equal(result.rows[1].share, 0)
+  assert.equal(result.categoryRows[0].unallocatedQuantity, result.categoryRows[0].quantity)
   assert.equal(result.scopeCoverage, 'in-scope')
   assert.match(result.missing.join(''), /全国覆盖.*实际证明.*范围内/)
   sample.scopeCoverage = 'national'
@@ -1196,9 +1198,9 @@ test('真实0保留、历史缺行按用途补0，零分母待补且独立源产
   absent.history.pop()
   absent.capacities = [{ base: '甲', code: 'A', line: '一线', dailyPieces: 0, dailyTons: 10, missing: [] }]
   const limited = computeMpsWorkflow(absent).rows[1]
-  assert.equal(limited.historyShare, 0)
+  assert.equal(limited.historyShare, null)
   assert.equal(limited.historyQuantity, 0)
-  assert.equal(limited.demand, 42)
+  assert.equal(limited.demand, 84)
   assert.equal(limited.reportShare, 0.7)
   assert.equal(computeMpsWorkflow(absent).rows[0].capacities[0].dailyPieces, 0)
   assert.equal(limited.monthlyCapacity, null)
@@ -1320,15 +1322,17 @@ test('全国物料组Top1托底承接有效占比，基地按两路占比并拒�
   assert.equal(rejected.rows[2].share, 0.4)
 })
 
-test('全国Top1同量按编码稳定选择，历史缺失补0后仍按有效占比选托底', () => {
+test('全国Top1同量按编码稳定选择，历史缺失时整组采用提报占比', () => {
   const sample = input()
   sample.history.forEach(row => {
     row.quantity = 50
   })
   assert.equal(computeMpsWorkflow(sample).rows[0].fallback, true)
   sample.history.pop()
-  assert.equal(computeMpsWorkflow(sample).rows[0].fallback, true)
-  assert.equal(computeMpsWorkflow(sample).rows[1].share, 0.35)
+  const result = computeMpsWorkflow(sample)
+  assert.equal(result.rows[0].fallback, false)
+  assert.equal(result.rows[1].share, 0.7)
+  assert.match(result.rows[1].coefficientFallback.join(''), /仅用提报占比/)
 })
 
 test('安全库存使用下月自然月，负期初归0滚动所需生产，M+4只作库存参考', () => {
@@ -2454,7 +2458,7 @@ test('设备范围按物理资源汇总，候选SKU只计一次，产品占用�
   }
   const tunnel = selectCapacityScope(report, { month: '2026-12', resourceId: 'R' }, 'category')
   assert.equal(tunnel.capacity, 5)
-  assert.equal(tunnel.demand.value, 10)
+  assert.equal(tunnel.demand.value, 5)
   assert.equal(tunnel.products.length, 1)
   assert.equal(tunnel.products[0].scheduledTons, tunnel.scheduledTons)
   assert.equal(selectCapacityScope(report, { month: '2026-12', base: '甲', line: '二产线' }, 'group').capacity, 5)
@@ -2613,4 +2617,20 @@ test('全国SKU按有效占比分配，基地SKU修改回算全国，再次全�
   assert.deepEqual(read(), [60, 55])
   sample.adjustments.quantities = [base, { ...national, quantity: 200 }]
   assert.deepEqual(read(), [90, 110])
+})
+
+test('仅一个SKU缺历史基地占比时切换该SKU的基地拆分，上层和其他SKU保留双侧权重', () => {
+  const sample = input()
+  sample.products.push({ ...sample.products[0], base: '丙' })
+  sample.report.push({ ...sample.report[0], base: '丙', quantity: 30 })
+  sample.report[1].quantity = 40
+  const rows = computeMpsWorkflow(sample).rows.filter(row => row.month === sample.context.month)
+  assert.deepEqual(
+    rows.map(row => row.share),
+    [0.3, 0.4, 0.3]
+  )
+  assert.ok(rows.filter(row => row.code === 'A').every(row => row.coefficientFallback.includes('基地仅用提报占比')))
+  assert.equal(rows[1].splitBasis, 'report-history-average')
+  sample.history.push({ ...sample.history[0], base: '丙', quantity: 0 })
+  assert.equal(computeMpsWorkflow(sample).rows[2].share, 0.15)
 })
