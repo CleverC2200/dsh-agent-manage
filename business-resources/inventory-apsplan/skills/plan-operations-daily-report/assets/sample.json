@@ -1,0 +1,365 @@
+{
+  "example": true,
+  "day": "2026-12-13",
+  "scope": "全国",
+  "source": "日报样例 · 非实际经营数据",
+  "metrics": {
+    "作废率": {
+      "value": 2.31,
+      "previous": 2.42,
+      "comparable": true,
+      "mtd": 2.29,
+      "target": "< 6%",
+      "status": "达标",
+      "complete": true,
+      "groupTargets": true,
+      "dimension": "大区 → 省区 → 销售组 → 客户",
+      "rows": [
+        {
+          "name": "客户 A01",
+          "path": "华东 / 江苏 / 南京一组",
+          "value": 9.21,
+          "failed": true
+        },
+        {
+          "name": "客户 B03",
+          "path": "华南 / 广东 / 广州二组",
+          "value": 7.83,
+          "failed": true
+        },
+        {
+          "name": "客户 C07",
+          "path": "华中 / 湖北 / 武汉一组",
+          "value": 11.36,
+          "failed": true
+        },
+        {
+          "name": "客户 A12",
+          "path": "华东 / 浙江 / 杭州三组",
+          "value": 6.97,
+          "failed": true
+        },
+        {
+          "name": "客户 D09",
+          "path": "西南 / 四川 / 成都二组",
+          "value": 8.55,
+          "failed": true
+        },
+        {
+          "name": "客户 E02",
+          "path": "华北 / 河北 / 保定一组",
+          "value": 10.42,
+          "failed": true
+        }
+      ]
+    },
+    "改单率": {
+      "value": 2.18,
+      "previous": 1.96,
+      "comparable": true,
+      "mtd": 1.94,
+      "target": "< 2%",
+      "status": "未达",
+      "complete": true,
+      "groupTargets": true,
+      "dimension": "大区 → 省区 → 销售组 → 客户",
+      "rows": [
+        {
+          "name": "客户 A01",
+          "path": "华东 / 江苏 / 南京一组",
+          "value": 8.62,
+          "failed": true
+        },
+        {
+          "name": "客户 B03",
+          "path": "华南 / 广东 / 广州二组",
+          "value": 7.14,
+          "failed": true
+        },
+        {
+          "name": "客户 C07",
+          "path": "华中 / 湖北 / 武汉一组",
+          "value": 6.25,
+          "failed": true
+        },
+        {
+          "name": "客户 A12",
+          "path": "华东 / 浙江 / 杭州三组",
+          "value": 5.36,
+          "failed": true
+        },
+        {
+          "name": "客户 D09",
+          "path": "西南 / 四川 / 成都二组",
+          "value": 4.28,
+          "failed": true
+        },
+        {
+          "name": "客户 E02",
+          "path": "华北 / 河北 / 保定一组",
+          "value": 1.72,
+          "failed": false
+        }
+      ]
+    },
+    "订单满足率": {
+      "value": 96.54,
+      "previous": 97.14,
+      "comparable": true,
+      "mtd": 96.76,
+      "target": "> 95%",
+      "status": "达标",
+      "complete": true,
+      "groupTargets": true,
+      "dimension": "基地 → 品类 → 物料组 → SKU",
+      "rows": [
+        {
+          "name": "黑芝麻汤圆 500g",
+          "path": "郑州 / 汤圆 / 黑芝麻系列",
+          "value": 97.12,
+          "failed": false
+        },
+        {
+          "name": "猪肉白菜水饺 1kg",
+          "path": "成都 / 水饺 / 猪肉系列",
+          "value": 92.35,
+          "failed": true
+        },
+        {
+          "name": "鲜肉小馄饨 400g",
+          "path": "苏州 / 馄饨 / 鲜肉系列",
+          "value": 93.84,
+          "failed": true
+        },
+        {
+          "name": "奶黄包 360g",
+          "path": "广州 / 面点 / 甜包系列",
+          "value": 96.32,
+          "failed": false
+        },
+        {
+          "name": "葱油饼 450g",
+          "path": "郑州 / 饼类 / 葱油系列",
+          "value": 94.51,
+          "failed": true
+        },
+        {
+          "name": "玉米蒸饺 600g",
+          "path": "苏州 / 蒸饺 / 玉米系列",
+          "value": 86.72,
+          "failed": true
+        },
+        {
+          "name": "鲜肉包 450g",
+          "path": "成都 / 面点 / 肉包系列",
+          "value": 89.16,
+          "failed": true
+        },
+        {
+          "name": "红豆汤圆 400g",
+          "path": "郑州 / 汤圆 / 红豆系列",
+          "value": 98.21,
+          "failed": false
+        }
+      ]
+    },
+    "准交率": {
+      "value": 99.72,
+      "previous": 99.81,
+      "comparable": true,
+      "mtd": 99.83,
+      "target": "> 98.5%",
+      "status": "达标",
+      "complete": true,
+      "groupTargets": true,
+      "dimension": "基地 → 品类 → 物料组 → SKU",
+      "rows": [
+        {
+          "name": "黑芝麻汤圆 500g",
+          "path": "郑州 / 汤圆 / 黑芝麻系列",
+          "value": 96.53,
+          "failed": true
+        },
+        {
+          "name": "猪肉白菜水饺 1kg",
+          "path": "成都 / 水饺 / 猪肉系列",
+          "value": 97.14,
+          "failed": true
+        },
+        {
+          "name": "鲜肉小馄饨 400g",
+          "path": "苏州 / 馄饨 / 鲜肉系列",
+          "value": 99.15,
+          "failed": false
+        },
+        {
+          "name": "奶黄包 360g",
+          "path": "广州 / 面点 / 甜包系列",
+          "value": 98.12,
+          "failed": true
+        },
+        {
+          "name": "葱油饼 450g",
+          "path": "郑州 / 饼类 / 葱油系列",
+          "value": 99.24,
+          "failed": false
+        },
+        {
+          "name": "玉米蒸饺 600g",
+          "path": "苏州 / 蒸饺 / 玉米系列",
+          "value": 94.26,
+          "failed": true
+        },
+        {
+          "name": "鲜肉包 450g",
+          "path": "成都 / 面点 / 肉包系列",
+          "value": 95.81,
+          "failed": true
+        },
+        {
+          "name": "红豆汤圆 400g",
+          "path": "郑州 / 汤圆 / 红豆系列",
+          "value": 99.86,
+          "failed": false
+        }
+      ]
+    },
+    "60天以上货龄占比": {
+      "value": 3.61,
+      "previous": 3.47,
+      "comparable": true,
+      "snapshot": "2026-12-13",
+      "target": null,
+      "status": "待确认",
+      "complete": true,
+      "groupTargets": false,
+      "dimension": "基地 → 品类 → 物料组 → SKU",
+      "rows": [
+        {
+          "name": "黑芝麻汤圆 500g",
+          "path": "郑州 / 汤圆 / 黑芝麻系列",
+          "value": 32.48,
+          "failed": false
+        },
+        {
+          "name": "猪肉白菜水饺 1kg",
+          "path": "成都 / 水饺 / 猪肉系列",
+          "value": 26.35,
+          "failed": false
+        },
+        {
+          "name": "鲜肉小馄饨 400g",
+          "path": "苏州 / 馄饨 / 鲜肉系列",
+          "value": 21.68,
+          "failed": false
+        },
+        {
+          "name": "奶黄包 360g",
+          "path": "广州 / 面点 / 甜包系列",
+          "value": 18.24,
+          "failed": false
+        },
+        {
+          "name": "葱油饼 450g",
+          "path": "郑州 / 饼类 / 葱油系列",
+          "value": 15.06,
+          "failed": false
+        },
+        {
+          "name": "玉米蒸饺 600g",
+          "path": "苏州 / 蒸饺 / 玉米系列",
+          "value": 4.16,
+          "failed": false
+        },
+        {
+          "name": "鲜肉包 450g",
+          "path": "成都 / 面点 / 肉包系列",
+          "value": 3.54,
+          "failed": false
+        },
+        {
+          "name": "红豆汤圆 400g",
+          "path": "郑州 / 汤圆 / 红豆系列",
+          "value": 12.37,
+          "failed": false
+        }
+      ]
+    },
+    "可发货天数": {
+      "value": 10.32,
+      "previous": 11.02,
+      "comparable": true,
+      "snapshot": "2026-12-13",
+      "target": "< 12.5 天",
+      "status": "达标",
+      "complete": true,
+      "groupTargets": true,
+      "dimension": "基地 → 品类 → 物料组 → SKU",
+      "rows": [
+        {
+          "name": "黑芝麻汤圆 500g",
+          "path": "郑州 / 汤圆 / 黑芝麻系列",
+          "value": 19.28,
+          "failed": true
+        },
+        {
+          "name": "猪肉白菜水饺 1kg",
+          "path": "成都 / 水饺 / 猪肉系列",
+          "value": 24.61,
+          "failed": true
+        },
+        {
+          "name": "鲜肉小馄饨 400g",
+          "path": "苏州 / 馄饨 / 鲜肉系列",
+          "value": 16.52,
+          "failed": true
+        },
+        {
+          "name": "奶黄包 360g",
+          "path": "广州 / 面点 / 甜包系列",
+          "value": 22.37,
+          "failed": true
+        },
+        {
+          "name": "葱油饼 450g",
+          "path": "郑州 / 饼类 / 葱油系列",
+          "value": 12.17,
+          "failed": false
+        },
+        {
+          "name": "玉米蒸饺 600g",
+          "path": "苏州 / 蒸饺 / 玉米系列",
+          "value": 9.23,
+          "failed": false
+        },
+        {
+          "name": "鲜肉包 450g",
+          "path": "成都 / 面点 / 肉包系列",
+          "value": 10.05,
+          "failed": false
+        },
+        {
+          "name": "红豆汤圆 400g",
+          "path": "郑州 / 汤圆 / 红豆系列",
+          "value": 15.68,
+          "failed": true
+        }
+      ]
+    }
+  },
+  "headline": "改单率超过目标，履约指标整体达标",
+  "note": "模拟数据仅供演示，未向飞书发送。",
+  "insights": {
+    "作废率": "2.31%，整体达标，请结合下方分组榜单复核。",
+    "改单率": "2.18%，整体未达，请结合下方分组榜单复核。",
+    "订单满足率": "96.54%，整体达标，请结合下方分组榜单复核。",
+    "准交率": "99.72%，整体达标，请结合下方分组榜单复核。",
+    "60天以上货龄占比": "3.61%，目标待确认。",
+    "可发货天数": "10.32 天，整体达标，请结合下方分组榜单复核。"
+  },
+  "actions": {
+    "销售": "核对改单客户的变更记录。",
+    "履约": "核对满足率和准交率较低的订单。",
+    "库存": "复核货龄目标及库存快照。"
+  }
+}
