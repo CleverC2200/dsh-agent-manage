@@ -60,6 +60,7 @@ class MergeTest(unittest.TestCase):
             self.ev[sid,"R05"].update(status="hit",sales_trial={"parts":[
                 {"province":"甲","balance":"7"},{"province":"乙","balance":"2"},{"province":"丙","balance":"1"}]})
         rows=merge(self.stock,self.ev)["rows"]
+        self.assertEqual(rows[0]["rule_evidence"]["R05"]["total"], "10")
         self.assertEqual([r["sales_responsibility_qty"] for r in rows],["1","10","1.125"])
         self.assertEqual([{a["province"]:a["qty"] for a in r["sales_allocations"]} for r in rows],
                          [{"甲":"1"},{"甲":"7","乙":"2","丙":"1"},{"甲":"1.125"}])
@@ -75,14 +76,35 @@ class MergeTest(unittest.TestCase):
         self.assertEqual([r["warehouse_quantities"]["responsibility_qty"] for r in rows],["100","20","0"])
 
     def test_snapshot_page_and_independent_total(self):
+        scope = dict(warehouse_classify="01", base="郑州", product_categ="水饺", ck_nx="内销")
         def run(total):
             pages = iter([[{"n":2,"qty":total,"products":1}],
-                          [dict(source_id=1, material_code="P", live_qty=3, inventory_age=55)],
-                          [dict(source_id=2, material_code="P", live_qty=4, inventory_age=56)]])
+                          [dict(**scope, source_id=1, material_code="P", live_qty=3, inventory_age=55)],
+                          [dict(**scope, source_id=2, material_code="P", live_qty=4, inventory_age=56)]])
             return collect(lambda sql,p: next(pages),date(2026,11,23),55,{},1)
         self.assertEqual(run("7")["total_qty"],"7")
         with self.assertRaises(ValueError):
             run("8")
+
+    def test_factory_scope(self):
+        def fetch(**changes):
+            row = dict(source_id=1, material_code="1001", live_qty=3, inventory_age=55,
+                       warehouse_classify="02", base="西南", product_categ="水饺", ck_nx="内销")
+            row.update(changes)
+            pages = iter([[dict(n=1, qty=3, products=1)], [row]])
+            def query(sql, params):
+                self.assertEqual(params["factory_classes"], ["01", "02"])
+                self.assertIn("k.warehouse_type IN $factory_classes", sql)
+                self.assertIn("k.ck_nx = '内销'", sql)
+                self.assertIn("k.product_item <> '饺鲜说'", sql)
+                return next(pages)
+            return collect(query, date(2026, 12, 10), 55, {})
+        self.assertEqual(fetch()["total_qty"], "3")
+        for changes in (dict(warehouse_classify="03"), dict(material_code="1901"),
+                        dict(base="其他"), dict(ck_nx="出口"), dict(product_categ="饺鲜说"),
+                        dict(product_categ="")):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                fetch(**changes)
 
     def test_empty_scoped_inventory(self):
         def query(sql,params):

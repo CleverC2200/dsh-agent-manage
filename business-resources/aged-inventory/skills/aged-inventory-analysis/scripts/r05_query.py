@@ -58,9 +58,10 @@ def limited_query(client, arguments):
         time.sleep(0.05)
 
 
+REGION_FILTER = "(c.region_name IS NULL OR c.region_name <> '供应链中心')"
 FILTER = (
     "MATCH (c:客户计划执行情况记录) "
-    "WHERE c.base = $base AND c.month = $month AND c.product_no IN $codes "
+    f"WHERE c.base = $base AND c.month = $month AND c.product_no IN $codes AND {REGION_FILTER} "
 )
 QUERIES = {
     "detail": FILTER
@@ -95,7 +96,7 @@ def write_json(path, value):
 
 def plan(path):
     source = read_json(path)
-    identity = hashlib.sha256(path.read_bytes() + b"/r05-local-v2").hexdigest()
+    identity = hashlib.sha256(path.read_bytes() + b"/r05-local-v3").hexdigest()
     batches = {}
     for key, values in sorted(source["groups"].items()):
         base, month = key.rsplit("|", 1)

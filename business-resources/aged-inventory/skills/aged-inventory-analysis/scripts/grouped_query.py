@@ -172,28 +172,39 @@ def product(inv, query, options):
         if status=="hit" and not units:
             evidence += "品类待核实。"
         results.append(candidate(row,"R03",status,evidence+" 来源 "+refs[code]+"。",units))
-    missing = defaultdict(list)
+        if code in groups:
+            results[-1]["facts"] = dict(first=first.isoformat(), document=str(records[0][0]) if records else None)
+    by_code = defaultdict(list)
     for row, result in zip(inv["rows"], results):
-        if result["status"] == "hit" and not result["responsibility_units"]:
-            missing[row["material_code"]].append(result)
-    codes = sorted(missing)
+        by_code[row["material_code"]].append(result)
     for i in range(0, len(codes), 80):
         chunk = codes[i:i+80]
         entries, ref = query("product-category", "MATCH (p:产品主数据) WHERE p.product_no IN $codes "
-                             "RETURN DISTINCT p.product_no AS code,p.product_group AS category LIMIT 401",
+                             "RETURN DISTINCT p.product_no AS code,p.product_group AS category,"
+                             "p.product_name AS product_name LIMIT 401",
                              {"codes": chunk})
         if len(entries) >= 401:
             raise ValueError("产品主数据品类查询可能截断")
         categories = defaultdict(set)
+        names = defaultdict(set)
         for entry in entries:
             if entry["code"] not in chunk:
                 raise ValueError("产品主数据返回范围外物料")
             category = str(entry.get("category") or "").strip()
             if category and category.lower() != "null":
                 categories[entry["code"]].add(category)
+            name = str(entry.get("product_name") or "").strip()
+            if name and name.lower() != "null":
+                names[entry["code"]].add(name)
         for code in chunk:
             values = sorted(categories[code])
-            for result in missing[code]:
+            for result in by_code[code]:
+                if len(names[code]) == 1:
+                    result["product_name"] = next(iter(names[code]))
+                if len(values) == 1:
+                    result["product_category"] = values[0]
+                if result["status"] != "hit" or result["responsibility_units"]:
+                    continue
                 if len(values) == 1:
                     result["responsibility_units"] = values
                     result["evidence"] = result["evidence"].replace("品类待核实。","")
@@ -295,6 +306,8 @@ def base(inv,query,options):
         else:
             evidence=f"{prefix}，有效累计版本 {len(parts)} 条，缺失或版本有冲突。"
         results.append(candidate(row,"R06",status,evidence+" 来源 "+"、".join(refs.get(key,[]))+"。",units))
+        if len(parts)==1 and parts[0]["cutoff"]==latest.get(key):
+            results[-1]["facts"] = {k:str(parts[0][k]) for k in ("pa","pp","sa","sp","cutoff","id")}
     return results
 
 
@@ -312,12 +325,13 @@ def warehouse(inv,query,options):
     references=defaultdict(list)
     requested=sorted({r["quality_batch"] for r in inv["rows"] if r.get("quality_batch")})
     dayargs=[d.replace("-","") for d in days]
-    coverage_query = ("MATCH (k:库存记录) WHERE k.real_date IN $days "
+    factory = "MATCH (k:库存记录) WHERE k.warehouse_type IN ['01','02'] AND "
+    coverage_query = (factory + "k.real_date IN $days "
                       "RETURN k.real_date AS day,k.base AS base,count(*) AS n,sum(k.live_qty) AS qty LIMIT 200")
     scopes,ref=query("snapshot-coverage-both",coverage_query,dict(days=dayargs))
     if not any(str(row["day"]) == dayargs[0] and int(row["n"]) > 0 for row in scopes):
         dates, date_ref = query("previous-snapshot-dates",
-            "MATCH (k:库存记录) WHERE k.real_date >= $start AND k.real_date < $end "
+            factory + "k.real_date >= $start AND k.real_date < $end "
             "RETURN DISTINCT k.real_date AS day ORDER BY day LIMIT 32",
             dict(start=before.strftime("%Y%m")+"01",end=now.strftime("%Y%m")+"01"))
         candidates = [date.fromisoformat(str(row["day"])) for row in dates]
@@ -331,7 +345,7 @@ def warehouse(inv,query,options):
     for d in days:
         by_base={r["base"]:int(r["n"]) for r in scopes if str(r["day"])==d.replace("-","")}
         amounts[d]=(by_base,defaultdict(dict),set())
-    prefix=f"MATCH (k:库存记录) WHERE k.real_date IN $days AND k.{quality} IN $batches"
+    prefix=factory + f"k.real_date IN $days AND k.{quality} IN $batches"
     projection=(f" RETURN k.real_date AS day,k.base AS base,k.product_no AS code,k.{quality} AS batch,k.warehouse_no AS wh,"
                 "sum(k.live_qty) AS qty,count(*) AS n,count(k.live_qty) AS nn LIMIT 401")
     observed=defaultdict(lambda:[0,Decimal(0)])
@@ -400,7 +414,7 @@ def warehouse(inv,query,options):
     earliest_timeouts=set()
     for i in range(0,len(code_groups),64):
         codes=code_groups[i:i+64]
-        sql=("MATCH (k:库存记录) WHERE k.real_date = $day AND k.live_qty > 0 AND k.product_no IN $codes "
+        sql=(factory + "k.real_date = $day AND k.live_qty > 0 AND k.product_no IN $codes "
              "RETURN k.base AS base,k.product_no AS code,min(k.production_date) AS first,count(*) AS n,"
              "count(k.production_date) AS nd LIMIT 401")
         try:
@@ -434,8 +448,8 @@ def warehouse(inv,query,options):
         net=sum(cv.values())-total_prev
         gain=c-p
         quantities=dict(previous_qty=format(p,"f"),current_qty=format(c,"f"))
-        evidence+=(f"BKN 全仓全货龄快照中该基地上期 {previous[0][key[0]]} 条、本期 {current[0][key[0]]} 条；"
-                   f"同仓上期 {p}，本期 {c}，基地全仓净增 {net}。")
+        evidence+=(f"BKN 工厂仓全货龄快照中该基地上期 {previous[0][key[0]]} 条、本期 {current[0][key[0]]} 条；"
+                   f"同仓上期 {p}，本期 {c}，基地工厂仓净增 {net}。")
         if c<Decimal(str(r["live_qty"])):
             results.append(candidate(r,"R07","gap",evidence+"本期全货龄库存与输入不一致。"+source))
             continue
@@ -468,6 +482,7 @@ def warehouse(inv,query,options):
         if inv.get("unit") in (None,"","未核实","未知"):
             evidence+="两期数量沿用库存字段原值，数量单位待核实。"
         results.append(candidate(r,"R07",status,evidence+source,[r["warehouse_name"]] if status=="hit" and r.get("warehouse_name") else [],warehouse_quantities=quantities))
+        results[-1]["facts"] = dict(previous=days[0], net=format(sum(cv.values())-total_prev,"f"))
         if status=="hit":
             results[-1]["unexplained_pool"]=dict(key=json.dumps(key,ensure_ascii=False),
                 unit=inv.get("unit"),qty=format(net,"f"),warehouse_key=wh,warehouse_qty=format(gain,"f"))

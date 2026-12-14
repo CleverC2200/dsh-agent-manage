@@ -12,7 +12,8 @@ from r05_query import NETWORK, extract, limited_query
 
 FIELDS = dict(source_id="id", material_code="product_no", batch_no="batch", base="base",
               warehouse_no="warehouse_no", warehouse_name="warehouse_name", production_date="production_date",
-              inventory_age="goods_age", live_qty="live_qty")
+              inventory_age="goods_age", live_qty="live_qty", warehouse_classify="warehouse_type",
+              product_categ="product_item", ck_nx="ck_nx")
 
 
 def collect(query, day, min_age, extra, page_size=500, *, bases=None, warehouses=None):
@@ -21,7 +22,15 @@ def collect(query, day, min_age, extra, page_size=500, *, bases=None, warehouses
         raise ValueError("附加字段须来自已核对的库存对象属性")
     where = "MATCH (k:库存记录) WHERE k.real_date = $day AND k.goods_age >= $age AND k.live_qty > 0"
     params = dict(day=day.strftime("%Y%m%d"), age=min_age)
-    scope = []
+    # BKN exposes product_no as a string. Its Cypher subset rejects toString in WHERE.
+    where += " AND NOT (k.product_no >= '19' AND k.product_no < '20') AND k.base IN $allowed_bases"
+    params["allowed_bases"] = ["西南", "郑州", "华南", "华东", "遂平"]
+    scope = ["所属基地 " + "/".join(params["allowed_bases"]), "剔除 19 开头中试品"]
+    where += " AND k.warehouse_type IN $factory_classes"
+    params["factory_classes"] = ["01", "02"]
+    scope.append("仅 01 工厂成品仓、02 工厂外租库")
+    where += " AND k.product_item <> '' AND k.product_item <> '饺鲜说' AND k.ck_nx = '内销'"
+    scope.append("SAP 大类有值且剔除饺鲜说，出口/内销为内销")
     for field, values, label in (("base",bases,"基地"),("warehouse_no",warehouses,"仓库编码")):
         if values:
             params[field] = sorted(set(values))
@@ -43,6 +52,12 @@ def collect(query, day, min_age, extra, page_size=500, *, bases=None, warehouses
             sid = str(raw["source_id"])
             amount = Decimal(str(raw["live_qty"]))
             age = int(raw["inventory_age"])
+            if (raw["warehouse_classify"] not in params["factory_classes"]
+                    or raw["base"] not in params["allowed_bases"]
+                    or str(raw["material_code"]).startswith("19")
+                    or (raw["product_categ"] or "").strip() in ("", "饺鲜说")
+                    or raw["ck_nx"] != "内销"):
+                raise ValueError(f"库存行与筛选条件不符 {sid}")
             if raw["source_id"] is None or not sid or sid in ids or amount <= 0 or age < min_age:
                 raise ValueError(f"库存明细异常 {sid}")
             ids.add(sid)

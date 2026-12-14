@@ -10,6 +10,10 @@
 
 ## 批量分析和报表交付
 
+在本地 GEA 生成大日期分析报告时，主 Agent 使用已注册的 bkn-aged-inventory 建立 bkn_start_interaction。每个日期单独调用一次 gea_aged_prepare_report，仅传 snapshot（YYYY-MM-DD），从 BKN 重新取数并对账。库存非空后，在同一轮并行直接调用 gea_aged_product_evidence、gea_aged_sales_evidence、gea_aged_base_evidence、gea_aged_warehouse_evidence，各一次，均原样传入本次 inventory、inputHash、receiptDirectory。无需启动子 Agent 或另查工具目录。四份回执齐全且 failedBatches 均为 0 后，调用 gea_aged_finish_report，仅传同轮 inventory、inputHash。用 read 只读返回的 report 前 5 行，核对 report-summary 的日期、输入摘要、覆盖和数量。直接用 present 交付该 HTML，结束 BKN 交互。无需遍历目录、临时脚本或二次渲染。
+
+新生成任务使用独立目录，不复用历史库存、回执或报告。只在同轮重试失败分支，保留已成功的回执。缺少工具、授权失败、库存为空、重试仍失败或对账不符时，说明实际缺口，不更换日期、不放宽筛选、不宣称全量成功。业务缺证与取证失败分开说明。只报告核实过的候选责任、待分配及数据缺口。
+
 模型负责选择流程、传入日期和范围、解释结果。优先由固定业务工具或随 Skill 交付的程序从 BKN 分批取数、补证、计算和判责。报告阶段直接读取 DSH 工作区内已校验的结果文件。大文件通过已提供的文件导出、下载或共享路径交接，避免模型逐段转抄 JSON、Base64 或临时架设传输服务。先按实际工具清单核实能力；缺少固定程序时优先组合现有业务工具，缺少文件通道时保留已完成结果并说明缺少的接口、覆盖和可交付摘要。仅在文件确实生成且可读后报告交付成功。
 
 ## 处置链路
