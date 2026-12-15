@@ -10,10 +10,10 @@ import {
 import { applyHistoryZeroShares, historyClassification, type MpsHistoryAudit, type MpsHistoryPeriod } from './history.ts'
 import { historicalPool, mpsPoolExceptions } from './pool-exceptions.ts'
 import { adjustedQuantities, type MpsQuantityAdjustment } from './quantity-adjustments.ts'
-import { applyReportFallback, splitSourceFallback, type MpsReportRatio } from './split-fallback.ts'
+import { applyReportFallback, historyRatioLookup, splitSourceFallback, type MpsReportRatio } from './split-fallback.ts'
 export type { MpsQuantityAdjustment } from './quantity-adjustments.ts'
 export type MpsQuantity = number | null
-export const mpsCategories = ['饺子', '调理肉制品', '汤圆', '面点', '休闲', '馄饨', '粽子', '饼类']
+export const mpsCategories = ['饺子', '调理肉制品', '汤圆', '面点', '休闲', '馄饨', '饼类']
 export interface MpsContext {
   id: string
   name: string
@@ -124,6 +124,7 @@ export interface MpsWorkflowInput {
   categoryDemand: MpsCategoryDemand[]
   report: MpsQuantityRow[]
   poolEvidence?: { history: MpsQuantityRow[]; report: MpsQuantityRow[] }
+  historyRatios?: MpsReportRatio[]
   reportRatios?: MpsReportRatio[]
   history: MpsQuantityRow[]
   historyPeriods?: MpsHistoryPeriod[]
@@ -179,6 +180,7 @@ export interface MpsWorkflowRow extends MpsProduct {
   requiredProductionTons: MpsQuantity
   productionDays: MpsQuantity
   reportLayers: MpsShareLayers
+  rawHistoryLayers?: Pick<MpsShareLayers, 'groupShare' | 'skuShare' | 'baseShare' | 'product'>
   historyLayers: MpsShareLayers
   layerMissing: string[]
   systemShare: MpsQuantity
@@ -266,10 +268,14 @@ export function mpsExpectedShipment(row: Pick<MpsWorkflowRow, 'automaticDemandSt
 
 export function computeMpsWorkflow(input: MpsWorkflowInput) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.context.month)) throw Error('评估月份无效')
+  if (input.products.some(row => row.category.trim() === '粽子' || row.series?.trim() === '粽子')) {
+    input = { ...input, products: input.products.filter(row => row.category.trim() !== '粽子' && row.series?.trim() !== '粽子') }
+  }
   const adjustmentIssues: string[] = []
   const months = Array.from({ length: 4 }, (_, offset) => monthOffset(input.context.month, offset))
   const resolvedRules = resolveMpsRules(input, months.slice(0, 3))
   const reportIndex = groupBy(input.report, periodKey)
+  const historyRates = input.historyRatios && historyRatioLookup(input.historyRatios)
   const historyPool = historicalPool(input.products)
   const historyIndex = groupBy(input.history.filter(historyPool.includes), periodKey)
   const classifyHistory = historyClassification(input.context.month, input.historyPeriods ?? [], input.historyAsOfMonth, historyPool.includes)
@@ -643,6 +649,15 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       }
     }
     if (!duplicate && !identityMissing && !input.sourceIssues.report.length) applyReportFallback(group, options.reportRatios)
+    if (historyRates) {
+      for (const row of group) {
+        const rates = historyRates(row)
+        row.rawHistoryLayers = rates
+        row.historyLayers = { ...row.historyLayers, ...rates }
+        row.historyShare = rates.product
+        row.missing.historyShare = rates.product === null ? ['财年占比表缺少有效层级或同一层级有冲突'] : []
+      }
+    }
     applyHistoryZeroShares(materialGroups.values(), !input.historySourceIssues?.length && (input.historySourceStatus === undefined || input.historySourceStatus === 'ready'))
     for (const source of ['report', 'history'] as const) {
       const share = source === 'report' ? 'reportShare' : 'historyShare'
@@ -650,7 +665,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       const unavailable = (row: MpsWorkflowRow) =>
         source === 'report'
           ? missingReport.has(coefficientKey(row)) || (!reportIndex.has(coefficientKey(row)) && row.reportShare === null)
-          : !row.historyAudit.shareZeroed && row.historyOwnQuantity === null && row.historyReferenceQuantity === null
+          : !historyRates && !row.historyAudit.shareZeroed && row.historyOwnQuantity === null && row.historyReferenceQuantity === null
       for (const codes of skuGroups.values()) {
         const missingGroup = [...codes.values()].every(rows => rows.every(unavailable))
         for (const rows of codes.values()) {
@@ -772,6 +787,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       }
     )
     for (const row of delisted) {
+      if (historyRates) row.rawHistoryLayers = historyRates(row)
       row.reportShare = 0
       row.historyShare = 0
       row.systemShare = 0
@@ -1075,7 +1091,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
     ruleEvaluations,
     scopeCoverage: input.scopeCoverage ?? 'in-scope',
     excludedSources,
-    poolExceptions: mpsPoolExceptions({ ...input, ...input.poolEvidence }),
+    poolExceptions: mpsPoolExceptions({ ...input, history: [], ...input.poolEvidence }),
     excludedCategoryDemand,
     adjustmentIssues,
     resourceLoads,

@@ -11,6 +11,22 @@ const ratioKey = (row: MpsReportRatio) => JSON.stringify([row.kind, row.category
 const complete = (shares: MpsQuantity[]) =>
   shares.every(value => valid(value) && value <= 1 + 1e-8) && Math.abs(shares.reduce<number>((sum, value) => sum + (value ?? 0), 0) - 1) <= 1e-8
 
+export function historyRatioLookup(ratios: MpsReportRatio[]) {
+  const index = new Map<string, MpsQuantity>()
+  for (const ratio of ratios) {
+    const key = ratioKey(ratio)
+    index.set(key, !index.has(key) && valid(ratio.share) && ratio.share <= 1 ? ratio.share : null)
+  }
+  return ({ category, group, code, base }: MpsWorkflowRow) => {
+    const read = (ratio: MpsReportRatio) => index.get(ratioKey(ratio)) ?? null
+    const groupShare = read({ kind: 'group', category, group, share: null })
+    const skuShare = read({ kind: 'sku', category, group, code, share: null })
+    const baseShare = read({ kind: 'base', category, group, code, base, share: null })
+    const product = groupShare === null || skuShare === null || baseShare === null ? null : groupShare * skuShare * baseShare
+    return { groupShare, skuShare, baseShare, product }
+  }
+}
+
 export function splitSourceFallback(rows: MpsWorkflowRow[]) {
   const weights = new Map<MpsWorkflowRow, { share: number; groupShare: number; sources: string[] }>()
   type Layer = 'groupShare' | 'skuShare' | 'baseShare'

@@ -8,8 +8,12 @@ import { jointAllocate } from '../src/mps-compute/joint-allocation.ts'
 import { solveMpsPlan } from '../src/mps-compute/plan.ts'
 import { buildCapacityReport, capacityLoadBand, selectCapacityScope } from '../src/mps-compute/capacity-report.ts'
 
-test('已发布工作台仍可从 workflow 读取原八类产品目录', () => {
-  assert.deepEqual(mpsCategories, ['饺子', '调理肉制品', '汤圆', '面点', '休闲', '馄饨', '粽子', '饼类'])
+test('排产大类不包含粽子', () => {
+  const sample = input()
+  sample.products.push({ ...sample.products[0], code: 'Z', category: '粽子' })
+  sample.categoryDemand.push({ category: '粽子', month: sample.context.month, quantity: 30 })
+  assert.ok(computeMpsWorkflow(sample).rows.every(row => row.code !== 'Z'))
+  assert.deepEqual(mpsCategories, ['饺子', '调理肉制品', '汤圆', '面点', '休闲', '馄饨', '饼类'])
 })
 
 test('自身及替换品按同基地同财年合计历史，原始发货不改且不递归替换', () => {
@@ -1617,6 +1621,7 @@ test('缺基地历史仅进入异常清单，正常需求不受影响', () => {
   const sample = input()
   const baseline = computeMpsWorkflow(sample)
   sample.history.push({ month: '2026-12', base: '', code: 'A', quantity: 5 })
+  sample.poolEvidence = { history: sample.history, report: sample.report }
   const result = computeMpsWorkflow(sample)
   assert.deepEqual(result.rows, baseline.rows)
   assert.deepEqual(result.summary, baseline.summary)
@@ -1633,6 +1638,7 @@ test('池外老品无论引用数量都退出拆分，保留多SKU引用异常',
   sample.products[0].historyCode = 'OLD'
   const peer = { ...sample.products[0], code: 'C', name: 'C' }
   sample.history.push({ month, base: peer.base, code: 'OLD', quantity: 20 })
+  sample.poolEvidence = { history: sample.history, report: sample.report }
   assert.equal(computeMpsWorkflow(sample).rows[0].historyReferenceCalculationQuantity, 0)
   sample.products.push(peer)
   sample.history.push({ month, base: peer.base, code: 'C', quantity: 10 })
@@ -1647,8 +1653,8 @@ test('池外老品无论引用数量都退出拆分，保留多SKU引用异常',
 test('缺基地来源单列，当前产品已匹配的同大类SKU继续拆分', () => {
   for (const source of ['report', 'history']) {
     const sample = input()
-    sample.products.push({ base: '甲', code: 'C', name: '独立产品', category: '粽子', group: '粽子组', series: '系列二' })
-    sample.categoryDemand.push({ month: '2026-12', category: '粽子', quantity: 90 })
+    sample.products.push({ base: '甲', code: 'C', name: '独立产品', category: '面点', group: '面点组', series: '系列二' })
+    sample.categoryDemand.push({ month: '2026-12', category: '面点', quantity: 90 })
     sample.report.push({ month: '2026-12', base: '甲', code: 'C', quantity: 10 })
     sample.history.push({ month: '2026-12', base: '甲', code: 'C', quantity: 20 })
     sample[source].push({ month: '2026-12', base: '', code: 'A', category: '旧分类', quantity: 5 })
@@ -2173,8 +2179,8 @@ test('缺基地事实只影响本轮参与SKU的实际关联分类', () => {
   sample.products[0].historyCode = 'OLD'
   sample.products[1].historyCode = 'OLD'
   sample.products[1].category = '面点'
-  sample.products.push({ base: '甲', code: 'C', name: 'C', category: '粽子', group: 'C', series: 'C' })
-  sample.categoryDemand.push({ month: sample.context.month, category: '粽子', quantity: 90 })
+  sample.products.push({ base: '甲', code: 'C', name: 'C', category: '汤圆', group: 'C', series: 'C' })
+  sample.categoryDemand.push({ month: sample.context.month, category: '汤圆', quantity: 90 })
   sample.report.push({ month: sample.context.month, base: '甲', code: 'C', quantity: 10 })
   sample.history.push({ month: sample.context.month, base: '甲', code: 'C', quantity: 20 }, { month: sample.context.month, base: '', code: 'OLD', quantity: 5 })
   const other = computeMpsWorkflow(sample).rows.find(row => row.code === 'C' && row.month === sample.context.month)
@@ -2391,6 +2397,7 @@ test('池外三类保留来源及池外替换SKU，总清单按基地SKU去重�
   )
   sample.report.push({ month: '2026-12', base: '甲', code: 'OLD', quantity: 10 }, { month: '2026-12', base: '甲', code: 'OUT', quantity: 8 })
   sample.openingInventory.push({ base: '甲', code: 'STOCK', quantity: 9 })
+  sample.poolEvidence = { history: sample.history, report: sample.report }
   const result = computeMpsWorkflow(sample)
   assert.deepEqual(
     result.poolExceptions.history.map(row => [row.base, row.code]),
@@ -2406,10 +2413,10 @@ test('池外三类保留来源及池外替换SKU，总清单按基地SKU去重�
   )
   assert.deepEqual(
     result.poolExceptions.other.map(row => row.code),
-    ['ZERO', 'STOCK']
+    []
   )
   assert.ok(result.poolExceptions.other.every(row => row.reason))
-  assert.equal(result.poolExceptions.total.length, 5)
+  assert.equal(result.poolExceptions.total.length, 3)
   assert.equal(
     result.excludedSources.some(row => row.base === '甲' && row.code === 'OLD'),
     true
@@ -2433,7 +2440,7 @@ test('公开计算入口不以月份候选为缺基地产品扩张范围', () =>
   sample.productMonths = [{ month: sample.context.month, base: '甲', code: 'A' }]
   const result = computeMpsWorkflow(sample)
   assert.equal(result.rows.length, 0)
-  assert.ok(result.poolExceptions.other.some(row => row.source === 'product-list' && row.code === 'A'))
+  assert.equal(result.poolExceptions.other.length, 0)
   assert.ok(result.poolExceptions.report.some(row => row.base === '甲' && row.code === 'A'))
 })
 
@@ -2537,8 +2544,8 @@ test('池外报告使用独立源记录，并按基地SKU识别替换关系和�
   )
   const out = poolExceptions.total.find(({ base, code }) => base === '甲' && code === 'OUT')
   assert.deepEqual(out.sources, ['history', 'report'])
-  assert.equal(poolExceptions.total.length, 4)
-  assert.match(poolExceptions.other[0].reason, /缺基地或SKU/)
+  assert.equal(poolExceptions.total.length, 3)
+  assert.equal(poolExceptions.other.length, 0)
   assert.equal(rows.find(({ code }) => code === 'A').historyQuantity, 60)
 })
 
@@ -2577,7 +2584,7 @@ test('V5池外替换品的无效系数不污染入池SKU历史和需求，原始
     assert.ok(rows[0].historyAudit.reasons.some(reason => reason.includes('缺上一财年替换品发货数量')))
     assert.deepEqual(
       result.poolExceptions.history.map(({ code, quantity }) => [code, quantity]),
-      [['OUT', 9000]]
+      []
     )
     assert.deepEqual(sample.history, raw)
   }
@@ -2633,4 +2640,36 @@ test('仅一个SKU缺历史基地占比时切换该SKU的基地拆分，上层�
   assert.equal(rows[1].splitBasis, 'report-history-average')
   sample.history.push({ ...sample.history[0], base: '丙', quantity: 0 })
   assert.equal(computeMpsWorkflow(sample).rows[2].share, 0.15)
+})
+
+test('财年表三层占比优先于历史数量，缺层只用提报，真实零不补回', () => {
+  const sample = planInput()
+  const group = { category: '点心', group: '包点' }
+  sample.historyRatios = [
+    { ...group, kind: 'group', share: 1 },
+    ...['A', 'B'].flatMap((code, i) => [
+      { ...group, kind: 'sku', code, share: i ? 0.75 : 0.25 },
+      { ...group, kind: 'base', code, base: '甲', share: 1 }
+    ])
+  ]
+  const run = () => computeMpsWorkflow(sample).rows[0]
+  assert.equal(run().rawHistoryLayers.product, 0.25)
+  assert.equal(run().systemDemand, 52.5)
+  sample.historyRatios[1].share = 0
+  sample.historyRatios[3].share = 1
+  assert.equal(run().historyShare, 0)
+  assert.equal(run().systemDemand, 40)
+  sample.historyRatios = []
+  assert.equal(run().historyShare, null)
+  assert.equal(run().systemDemand, 80)
+})
+test('仅有财年数量、产能、库存、零量及空量的池外产品均不报异常', () => {
+  const sample = planInput()
+  sample.history.push({ base: '甲', code: 'OLD', month: '2026-12', quantity: 8 })
+  sample.capacities.push({ base: '甲', code: 'OTHER', dailyPieces: 100, missing: [] })
+  sample.poolEvidence = { history: [], report: [null, 0, 4].map((quantity, i) => ({ month: '2026-12', base: '甲', code: 'OUT' + i, quantity })) }
+  assert.deepEqual(
+    computeMpsWorkflow(sample).poolExceptions.total.map(row => row.code),
+    ['OUT2']
+  )
 })

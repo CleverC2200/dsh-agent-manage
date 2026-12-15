@@ -84,6 +84,25 @@ export function historyClassification(month: string, periods: MpsHistoryPeriod[]
 export function applyHistoryZeroShares(groups: Iterable<MpsWorkflowRow[]>, sourceReady: boolean) {
   for (const rows of groups) {
     if (!rows.some(row => row.historyAudit.shareZeroed)) continue
+    if (rows[0].rawHistoryLayers) {
+      const eligible = rows.filter(row => !row.historyAudit.shareZeroed && row.historyShare !== null && row.historyShare > 0)
+      const released = rows.reduce((total, row) => total + (row.historyAudit.shareZeroed ? (row.historyShare ?? 0) : 0), 0)
+      const byCode = Map.groupBy(eligible, row => row.code)
+      const ranked = [...byCode].map(([code, entries]) => ({ code, entries, total: entries.reduce((sum, row) => sum + (row.historyShare ?? 0), 0) }))
+      const top = ranked.sort((a, b) => b.total - a.total || a.code.localeCompare(b.code, 'en'))[0]
+      for (const row of rows) {
+        if (row.historyAudit.shareZeroed) {
+          row.historyShare = 0
+          row.historyLayers = { ...row.historyLayers, baseShare: 0, product: 0 }
+          row.coefficientFallback = [...row.coefficientFallback, '最近三个已结束月确认零发货，历史占比归0']
+        } else if (top && released && row.code === top.code && row.historyShare !== null) {
+          row.historyShare += (released * row.historyShare) / top.total
+          row.historyLayers = { ...row.historyLayers, product: row.historyShare }
+          row.coefficientFallback = [...row.coefficientFallback, '历史SKU Top1承接组内剩余占比']
+        }
+      }
+      continue
+    }
     const groupShare = rows[0].historyLayers.groupShare
     const groupQuantity = rows[0].historyLayers.groupQuantity
     const complete =

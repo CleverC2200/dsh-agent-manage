@@ -1,6 +1,6 @@
 import type { MpsProduct, MpsQuantityRow, MpsWorkflowInput } from './workflow.ts'
 
-type PoolSource = 'history' | 'report' | 'opening-inventory' | 'capacity' | 'product-list'
+type PoolSource = 'history' | 'report'
 type PoolKind = 'history' | 'report' | 'other'
 export type MpsPoolException = MpsQuantityRow & { kind: PoolKind; source: PoolSource; reason: string }
 const key = (row: Pick<MpsProduct, 'base' | 'code'>) => JSON.stringify([row.base, row.code])
@@ -24,34 +24,22 @@ export function historicalPool(products: MpsProduct[]) {
   }
 }
 
-export function mpsPoolExceptions(input: Pick<MpsWorkflowInput, 'context' | 'products' | 'report' | 'history' | 'openingInventory' | 'capacities'>) {
+export function mpsPoolExceptions(input: Pick<MpsWorkflowInput, 'context' | 'products' | 'report' | 'history'>) {
   const pool = historicalPool(input.products)
   const records: MpsPoolException[] = []
   const append = (row: MpsQuantityRow, source: PoolSource) => {
     const id = key(row)
-    if (row.month !== input.context.month || (source === 'history' ? pool.includes(row) : pool.domain.has(id))) return
-    const hasKey = Boolean(row.base && row.code)
-    const historyShipment = source === 'history' && row.quantity !== null && row.quantity !== 0
-    const kind: PoolKind = !hasKey ? 'other' : source === 'report' ? 'report' : historyShipment ? 'history' : 'other'
-    const reason = !hasKey
-      ? '源记录缺基地或SKU，无法对应产品清单'
-      : source === 'history' && (pool.references.get(id)?.size ?? 0) > 1
-        ? '本基地老品对应多个当前SKU，历史发货待核对'
-        : source === 'history' && !historyShipment
-          ? row.quantity === 0
-            ? '历史记录为真实零发货，SKU未列入该基地产品清单'
-            : '历史发货数量缺失或无效，SKU未列入该基地产品清单'
-          : source === 'opening-inventory'
-            ? '期初库存SKU未列入该基地产品清单'
-            : source === 'capacity'
-              ? '产能来源SKU未列入该基地产品清单'
-              : 'SKU未列入该基地产品清单'
+    if (row.month !== input.context.month || pool.domain.has(id) || row.category === '粽子' || row.quantity === null || !Number.isFinite(row.quantity) || row.quantity <= 0) return
+    const kind: PoolKind = !row.base || !row.code ? 'other' : source
+    const reason =
+      kind === 'other'
+        ? '源记录缺基地或SKU，无法对应产品清单'
+        : source === 'history' && (pool.references.get(id)?.size ?? 0) > 1
+          ? '本基地老品对应多个当前SKU，历史发货待核对'
+          : 'SKU未列入该基地产品清单'
     records.push({ ...row, kind, source, reason })
   }
-  for (const row of input.products.filter(row => !row.base || !row.code)) append({ ...row, month: input.context.month, quantity: null }, 'product-list')
   for (const source of ['history', 'report'] as const) for (const row of input[source]) append(row, source)
-  for (const row of input.openingInventory) append({ ...row, month: input.context.month }, 'opening-inventory')
-  for (const row of input.capacities) append({ ...row, month: input.context.month, quantity: row.dailyPieces }, 'capacity')
   const grouped = new Map<string, MpsPoolException[]>()
   for (const row of records) {
     const id = key(row)

@@ -68,7 +68,7 @@ test('24天在三个源系列间均分，各自按标准日产件数计算，筛
   assert.ok(plan.resourceSchedules.every(row => row.scheduledTons <= row.capacity + 1e-8))
 })
 
-test('共享隧道按resourceUsage的小数份额计需求一次，未排产部分留在大类总需求', () => {
+test('系列按隧道分配的需求计件，不用实际排产量替代需求', () => {
   const input = sample()
   input.planCandidates.push({ base: '甲', code: 'A', resourceId: 'OTHER' })
   input.tunnelSeries.push({ resourceId: 'OTHER', series: '源系列A', codes: ['A'], dailyPieces: 5 })
@@ -91,13 +91,25 @@ test('共享隧道按resourceUsage的小数份额计需求一次，未排产部�
     }
   ]
   const report = buildCapacityReport(input, plan)
-  const details = report.tunnelSeries.filter(row => row.month === '2026-12')
-  assert.equal(details.find(row => row.resourceId === 'T' && row.series === '源系列A').demandPieces, 20)
-  assert.equal(details.find(row => row.resourceId === 'OTHER').demandPieces, 60)
+  const scope = selectCapacityScope(report, { month: '2026-12' })
+  const details = scope.tunnelSeries
+  const product = selectCapacityScope(report, { month: '2026-12' }, 'sku').products.find(row => row.code === 'A')
+  assert.equal(product.demandPieces.value, 100)
   assert.equal(
-    details.reduce((total, row) => total + row.demandPieces, 0),
-    80
+    details.filter(row => row.series === '源系列A').reduce((total, row) => total + row.demandPieces, 0),
+    100
   )
+  for (const line of scope.lines) {
+    const rows = details.filter(row => row.resourceId === line.resourceId)
+    assert.equal(
+      rows.reduce((total, row) => total + row.demandPieces, 0),
+      line.demandPieces.value
+    )
+    assert.equal(
+      rows.reduce((total, row) => total + row.balancePieces, 0),
+      line.capacityPieces - line.demandPieces.value
+    )
+  }
   const category = report.rccp.find(row => row.month === '2026-12' && row.category === '点心')
   assert.equal(category.demandPieces.value, 300)
   assert.equal(category.unallocatedPieces.value, 220)
