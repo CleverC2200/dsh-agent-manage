@@ -101,6 +101,16 @@ export function applyHistoryZeroShares(groups: Iterable<MpsWorkflowRow[]>, sourc
           row.coefficientFallback = [...row.coefficientFallback, '历史SKU Top1承接组内剩余占比']
         }
       }
+      const groupShare = rows[0].historyLayers.groupShare
+      if (groupShare && rows.every(row => row.historyShare !== null)) {
+        for (const entries of Map.groupBy(rows, row => row.code).values()) {
+          const total = entries.reduce((sum, row) => sum + (row.historyShare ?? 0), 0)
+          for (const row of entries) {
+            row.historyLayers.skuShare = total / groupShare
+            row.historyLayers.baseShare = total > 0 ? (row.historyShare ?? 0) / total : 0
+          }
+        }
+      }
       continue
     }
     const groupShare = rows[0].historyLayers.groupShare

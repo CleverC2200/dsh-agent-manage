@@ -2655,6 +2655,10 @@ test('财年表三层占比优先于历史数量，缺层只用提报，真实�
   const run = () => computeMpsWorkflow(sample).rows[0]
   assert.equal(run().rawHistoryLayers.product, 0.25)
   assert.equal(run().systemDemand, 52.5)
+  sample.historyRatios[1].share = 0.0319571
+  sample.historyRatios[3].share = 0.9680428
+  assert.equal(run().rawHistoryLayers.product, 0.0319571)
+  assert.ok(Math.abs(run().systemShare - 0.41597855) < 1e-10)
   sample.historyRatios[1].share = 0
   sample.historyRatios[3].share = 1
   assert.equal(run().historyShare, 0)

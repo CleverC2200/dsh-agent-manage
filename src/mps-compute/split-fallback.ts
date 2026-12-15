@@ -34,6 +34,13 @@ export function splitSourceFallback(rows: MpsWorkflowRow[]) {
     const report = branches.map(([row]) => row.reportLayers[layer])
     const history = branches.map(([row]) => row.historyLayers[layer])
     const reportComplete = complete(report)
+    if (branches[0]?.[0].rawHistoryLayers && history.every(valid)) {
+      const residual = 1 - history.reduce((sum, value) => sum + value, 0)
+      if (Math.abs(residual) > 1e-8 && Math.abs(residual) <= history.length * 5e-8 + 1e-12) {
+        const largest = history.reduce((best, value, i) => (value > history[best] ? i : best), 0)
+        history[largest] += residual
+      }
+    }
     const historyComplete = complete(history)
     const label = { groupShare: '物料组', skuShare: 'SKU', baseShare: '基地' }[layer]
     const source = reportComplete && historyComplete ? [] : [label + (reportComplete ? '仅用提报占比' : historyComplete ? '仅用历史占比' : '两侧占比均不可用，拆分为0')]
