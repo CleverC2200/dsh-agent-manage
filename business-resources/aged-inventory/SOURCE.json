@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "capturedOn": "2026-12-14",
-  "source": "大日期库存 Agent 正式 Skill 发布目录，2026-12-14 四日快照取数与报告核验，Git 规范化文本",
+  "capturedOn": "2026-12-15",
+  "source": "大日期库存 Agent 正式 Skill，基于 #208，2026-12-15 修复销售取证质量状态缺失，使用 12 月 13 日快照核验，Git 规范化文本",
   "files": {
     "skills/aged-inventory-analysis/references/business-rules.md": "603d96966f3dbe14b3a7f7c1cdf8a9f5d89355143167a813917b6066558b6368",
     "skills/aged-inventory-analysis/references/r05-local.md": "6bb4a926f2e095436856f65c20e23817d8c38d583a1bf52a29676108c7a1263b",
@@ -29,7 +29,7 @@
     "skills/aged-inventory-sales/references/inbound-schema.json": "85fe64af42061b45987c269aa3e69a31f226879f60dbf68ea87fc13c8198ef71",
     "skills/aged-inventory-sales/scripts/bulk_sales.py": "3f98ba1eb157f3c70be70a72a7669ba6a7e8506b57dad341022cfb66fc3322fa",
     "skills/aged-inventory-sales/scripts/inbound.py": "7b1280419d2d3866f38e2ebc77295afcfeb291426b4c235825941380461e0c57",
-    "skills/aged-inventory-sales/scripts/sales.py": "a27743e7bd7785c2830f8316b525e2d05328a52e7ccc162debc433d93af07feb",
+    "skills/aged-inventory-sales/scripts/sales.py": "f96861494c56d6ab8491134cfa7eb74186c22dff5a4d5044e5b33cce983d9fa1",
     "skills/aged-inventory-sales/SKILL.md": "9830d4a6e0e63d2945f743dec79e1ba44d51f81ca2ffd57cdcdfb3088dc77da5",
     "skills/aged-inventory-warehouse/queries/detail.cypher": "5b436367374d4d84d205fc191cf23add1ce7f560a06aa6912e8fb96533014af6",
     "skills/aged-inventory-warehouse/scripts/rule.py": "f5910052413f868d6ab9220248743fecf81bd84dfa3c822b9aa8b00827726300",

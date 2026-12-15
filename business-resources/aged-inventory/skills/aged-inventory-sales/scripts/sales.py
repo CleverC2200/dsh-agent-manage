@@ -110,7 +110,7 @@ def run(args):
         ambiguous = [r["id"] for r in unresolved[batch]
                      if r.get("warehouse_code") in (None, "", wh)
                      and r.get("material_code") in (None, "", row["material_code"])]
-        returns = [r for r in matched if r["date_verified"] and r["kind"] == "return" and r["quality"] == "Y"]
+        returns = [r for r in matched if r["date_verified"] and r["kind"] == "return" and r.get("quality") == "Y"]
         status = "gap"
         earliest = inbound.get("coverage_from")
         produced = row.get("production_date")
@@ -119,7 +119,7 @@ def run(args):
         if wh and batch and batch in completed:
             if returns:
                 status = "hit"
-            elif history_ok and not ambiguous and all(r["kind"] == "other" or r["quality"] == "N" for r in matched):
+            elif history_ok and not ambiguous and all(r["kind"] == "other" or r.get("quality") == "N" for r in matched):
                 status = "miss"
         def add(rule, state, evidence, units):
             out.append(dict(source_id=row["source_id"], rule_id=rule, status=state,
@@ -134,6 +134,8 @@ def run(args):
             ids = "、".join(str(r["id"]) for r in matched[:3])
             tail = " 等" if len(matched) > 3 else ""
             note.append(f"匹配 {len(matched)} 条入库明细（ID {ids}{tail}）")
+            if any(r["kind"] != "other" and r.get("quality") not in ("Y", "N") for r in matched):
+                note.append("匹配单据的质量状态待核实")
             if any(r["kind"] == "unknown" for r in matched):
                 note.append("匹配单据的 ASN 类型含义待核实")
         else:
