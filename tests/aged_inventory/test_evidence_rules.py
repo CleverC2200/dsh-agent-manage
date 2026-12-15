@@ -2,6 +2,9 @@
 from pathlib import Path
 from runpy import run_path
 import unittest
+import hashlib
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 AGENT = (Path(__file__).resolve().parents[2] / 'business-resources/aged-inventory/skills')
 
@@ -19,6 +22,28 @@ class EvidenceBoundaries(unittest.TestCase):
         self.assertEqual({r["province"]:r["quota"] for r in result["parts"]},
                          {"甲":"0.400000","乙":"0.600000","丙":"1.000000"})
         self.assertEqual((result["rounded_total"],result["excess"]),(3,"1"))
+
+    def test_return_quality_evidence(self):
+        sales = run_path(str(AGENT/"aged-inventory-sales/scripts/sales.py"))
+        with TemporaryDirectory() as folder:
+            stock, inbound, output = (Path(folder)/name for name in ("stock", "inbound", "out"))
+            item = dict(source_id="1", material_code="P", quality_batch="Q", warehouse_no="W")
+            sales["save"](stock, dict(snapshot="2026-12-13", rows=[item]))
+            digest = hashlib.sha256(stock.read_bytes()).hexdigest()
+            for kind, quality, expected in [("return", {}, "gap"), ("unknown", {}, "gap"),
+                                            ("return", {"quality": None}, "gap"),
+                                            ("return", {"quality": "Y"}, "hit"),
+                                            ("return", {"quality": "N"}, "miss"), ("other", {}, "miss")]:
+                with self.subTest(kind=kind, quality=quality):
+                    event = dict(id=1, material_code="P", batch_no="Q", warehouse_code="W",
+                                 date="2026-11-01", kind=kind, **quality)
+                    sales["save"](inbound, dict(snapshot="2026-12-13", input_hash=digest,
+                                  complete_batches=["Q"], history_complete=True, records=[event]))
+                    sales["run"](SimpleNamespace(input=stock, output=output, mode="build", r04=inbound, r05="-"))
+                    row = sales["read"](output)["rows"][0]
+                    self.assertEqual(row["status"], expected)
+                    if expected == "gap":
+                        self.assertIn("质量状态待核实", row["evidence"])
 
     def test_product_window(self):
         row = {"production_date":"2026-10-15","product_group_cl":"点心"}
