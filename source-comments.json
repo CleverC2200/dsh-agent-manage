@@ -37,7 +37,8 @@
     },
     {
       "path": "business-resources/aps-client-profile/SOURCE.json",
-      "root": "business-resources/aps-client-profile"
+      "root": "business-resources/aps-client-profile",
+      "adapted": ["skills/plan-operations-weekly-report/assets/weekly-report-html-template.html"]
     },
     {
       "path": "business-resources/aps-client-profile/SOURCE.json",
