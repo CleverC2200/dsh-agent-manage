@@ -1,3 +1,4 @@
+import { weeklyExceptionsTool } from './runtime/weekly-exceptions.js'
 import { AgentSources } from './runtime/agent-sources.js'
 import { mountAgentSourceRoutes } from './runtime/agent-source-routes.js'
 
@@ -130,6 +131,7 @@ export async function apply(ctx: Context, config: Config = Config({})): Promise<
   await catalog.load()
   ctx.inject(['tools', 'fs'], toolHost => {
     mountSkillReferenceReader(toolHost)
+    toolHost.effect(() => toolHost.tools.register(weeklyExceptionsTool(toolHost)))
     toolHost.effect(() => toolHost.tools.register(createForecastTool(toolHost.skills)))
   })
   ctx.inject(['agentPresets', 'connection', 'tools', 'agents'], async host => {
