@@ -44,7 +44,7 @@ function parentRule(policy, scope, base) {
   return isBaseKey(base) && Object.hasOwn(policy, base) ? policy[base] : policy.基地
 }
 function isBaseKey(key) {
-  return !!key && !['全国', '基地', '品类', '物料组', 'child', '应责总监'].includes(key)
+  return !!key && !['全国', '基地', '品类', '物料组', 'child', '应责总监', '大区', '省区', '大区省区', '销售组'].includes(key)
 }
 function drillRule(policy, scope, base) {
   if (!policy) return
@@ -122,6 +122,7 @@ async function queryExceptions(args, call, signal) {
   const { metric, scope, start, end, rules } = args
   const supplied = args.policy || rules?.policy
   const policy = supplied || !Object.keys(rules || {}).length ? screeningPolicy(metric, supplied) : undefined
+  if (scope === '大区省区') return require('./regional.cjs').collectRegional({ ...args, policy: policy || rules }, call, signal)
   const model = models.get(metric),
     dimensions = levels.get(scope)
   if (!model || !dimensions || !validDate(start) || !validDate(end) || start > end) throw Error('指标、维度或期间无效')
@@ -146,7 +147,7 @@ async function queryExceptions(args, call, signal) {
       (!members.has(field('material_group_name')) || !canDrill(policy, scope, metric)) &&
       ['base_name', 'director_name', 'sku_code', 'stat_time', 'numerator_final', 'denominator_final'].every(k => members.has(field(k)))
     ) {
-      await require('./material-groups.cjs').collectMaterialGroups({ metric, model, start, end, members, policy, result, gap, call, signal, cache: args.cache })
+      await require('./material-groups.cjs').collectMaterialGroups({ metric, model, start, end, members, policy, result, gap, call, signal, cache: args.cache, generation: args.generation })
       return result
     }
     const missing = [...dimensions, 'stat_time', 'value_final'].filter(key => !members.has(field(key)))
@@ -167,6 +168,7 @@ async function queryExceptions(args, call, signal) {
         limit: 500,
         offset
       }
+      if (args.generation && members.has(field('expected_generation'))) request.filters = [{ member: field('expected_generation'), operator: 'equals', values: [args.generation] }]
       const payload = parse(await call('query_business_data', { action: 'query', response_mode: 'inline_complete', queries: [{ name: 'exceptions', query: request }] }))
       const data = payload.datasets?.find(item => item.name === 'exceptions')
       if (!data || !['ok', 'partial'].includes(data.dataStatus) || !Array.isArray(data.rows) || data.offset !== offset) {
