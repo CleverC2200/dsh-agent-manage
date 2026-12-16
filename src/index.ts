@@ -135,9 +135,11 @@ export async function apply(ctx: Context, config: Config = Config({})): Promise<
     toolHost.effect(() => toolHost.tools.register(weeklyExceptionsTool(toolHost)))
     toolHost.effect(() => toolHost.tools.register(createForecastTool(toolHost.skills)))
   })
+  ctx.inject(['tools', 'fs', 'agentPresets', 'skills'], toolHost => {
+    toolHost.effect(() => toolHost.tools.register(dailyReportTool(toolHost)))
+  })
   ctx.inject(['agentPresets', 'connection', 'tools', 'agents'], async host => {
     await standardInitialization
-    host.effect(() => host.tools.register(dailyReportTool(host)))
     const userAgents = new UserAgents(
       host,
       resolve(dataRoot, 'user-agents.json'),
