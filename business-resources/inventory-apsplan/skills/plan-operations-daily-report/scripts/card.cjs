@@ -1,6 +1,8 @@
 const path=require('node:path')
+const {display,tasks}=require('./daily.cjs')
 const {createCanvas,GlobalFonts}=require(require.resolve('@napi-rs/canvas',{paths:[__dirname,path.join(require('node:os').homedir(),'.cache','codex-runtimes','codex-primary-runtime','dependencies','node')]}))
 module.exports=function render(input,facts,counts){
+ facts=display(facts)
  const font=GlobalFonts.families.find(x=>/^(Microsoft YaHei|Noto Sans CJK SC|PingFang SC)$/.test(x.family))
  if(!font)throw Error('缺少中文字体')
  const c=createCanvas(1920,6000),g=c.getContext('2d')
@@ -24,8 +26,9 @@ module.exports=function render(input,facts,counts){
  for(let i=0;i<38;i++){g.beginPath();g.moveTo(510,148);g.bezierCurveTo(650,145-i*3.7,690,5+i*5,820,58+i*1.6);g.bezierCurveTo(900,100,935,20+i*2,975,5+i*2);g.strokeStyle='rgba(201,16,41,0.22)';g.stroke()}
  box(32,22,42,30,red,null,7);text('PO',40,37,17,'white',true)
  text('计划运营管理驾驶舱   /   '+input.scope,85,37,15,gray,true,450)
- text('计划运营日报',32,87,36,dark,true)
- text(input.day+'   ·   '+(input.example?'模拟数据，仅供演示':'GEA 实查   /   '+(counts.includes('缺数')?'部分数据可用':'当日结果')),34,130,15,muted)
+ const period=require('./periods.cjs').periods(input.cadence,input.day)
+ text(period.title,32,87,36,dark,true)
+ text(period.label+'   ·   '+(input.example?'模拟数据，仅供演示':'GEA 实查   /   '+(counts.includes('缺数')?'部分数据可用':'本期结果')),34,130,15,muted)
  const lines=(str,w)=>{
  g.font='15px "'+font.family+'"'
  let a=['']
@@ -35,7 +38,7 @@ module.exports=function render(input,facts,counts){
  }
  return a
  }
- const all=[...facts.map(f=>[f.name,input.insights[f.name]]),...['销售','履约','库存'].map(k=>[k+'行动',input.actions[k]])].map(([k,v])=>[k,lines(v,696)])
+ const all=[...facts.map(f=>[f.name,input.insights[f.name]]),...tasks.map(k=>[k+'行动',input.actions[k]])].map(([k,v])=>[k,lines(v,696)])
  const h=112+all.reduce((n,[k,l])=>n+8+23*l.length,0)
  box(32,162,896,h,'#fff8f9','#efcdd2')
  text('AI 洞察',52,188,16,red,true)
@@ -48,7 +51,7 @@ module.exports=function render(input,facts,counts){
  y+=8
  }
  const offset=h-209
- text('当日核心指标',32,407+offset,21,dark,true);text(counts,928,407+offset,16,gray,false,590,true)
+ text('月累计与库存快照',32,407+offset,21,dark,true);text(counts,928,407+offset,16,gray,false,590,true)
  const money=(n,u)=>n==null?'—':n.toFixed(2)+u
  for(const [i,f] of facts.entries()){
  const m=input.metrics[f.name]||{},x=32+i%3*303,y=438+offset+Math.floor(i/3)*168,bad=f.status==='未达'
@@ -58,8 +61,8 @@ module.exports=function render(input,facts,counts){
  text(money(f.value,f.unit),x+16,y+67,31,f.value==null?muted:dark,true,154)
  text('目标 '+(m.target||'待确认'),x+274,y+69,13,muted,false,105,true)
  box(x+16,y+94,258,1,border,null,0)
- text('日环比',x+16,y+111,14,gray);text(f.delta,x+274,y+111,14,gray,false,180,true)
- text(i<4?'月累计':'快照日',x+16,y+137,14,gray);text(i<4?money(m.mtd,f.unit):m.snapshot||'—',x+274,y+137,14,gray,false,180,true)
+ text(period.compare,x+16,y+111,14,gray);text(f.delta,x+274,y+111,14,gray,false,180,true)
+ text(f.stock?'快照日':'累计区间',x+16,y+137,14,gray);text(f.stock?m.snapshot||'—':period.orders.map(x=>x.slice(5)).join(' 至 '),x+274,y+137,14,gray,false,180,true)
  }
  text('各指标异常 Top 5',32,803+offset,21,dark,true)
  text(input.example?'模拟榜单':facts.some(f=>f.top.length)?'待核查项仅按数值排序':'分组数据缺失，暂不排名',928,803+offset,15,muted,false,510,true)

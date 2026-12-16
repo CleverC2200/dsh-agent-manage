@@ -1,3 +1,4 @@
+import { dailyReportTool } from './runtime/daily-report.js'
 import { weeklyExceptionsTool } from './runtime/weekly-exceptions.js'
 import { AgentSources } from './runtime/agent-sources.js'
 import { mountAgentSourceRoutes } from './runtime/agent-source-routes.js'
@@ -136,6 +137,7 @@ export async function apply(ctx: Context, config: Config = Config({})): Promise<
   })
   ctx.inject(['agentPresets', 'connection', 'tools', 'agents'], async host => {
     await standardInitialization
+    host.effect(() => host.tools.register(dailyReportTool(host)))
     const userAgents = new UserAgents(
       host,
       resolve(dataRoot, 'user-agents.json'),
