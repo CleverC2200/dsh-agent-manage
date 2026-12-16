@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { URL } from 'node:url'
+import { Buffer } from 'node:buffer'
 
 const load = createRequire(new URL('../business-resources/inventory-apsplan/skills/plan-operations-daily-report/scripts/workflow.cjs', import.meta.url))
 const { periods } = load('./periods.cjs')
@@ -31,7 +33,7 @@ test('Shanghai daily boundary advances in a persistent host and handles leap day
 })
 
 test('no raw service error or file is returned when every metric is unavailable', async () => {
-  const { signal } = new AbortController()
+  const { signal } = new globalThis.AbortController()
   const execute = createDaily()
   const call = async () => {
     throw Error('CUBE_UNAVAILABLE PRIVATE_RECORD')
@@ -44,7 +46,7 @@ test('no raw service error or file is returned when every metric is unavailable'
 })
 
 test('limited summary, session isolation, output recovery and missing metrics', async () => {
-  const identity = new AbortController()
+  const identity = new globalThis.AbortController()
   const execute = createDaily({
     draw: () => {
       throw Error('no PNG')
