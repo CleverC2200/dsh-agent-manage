@@ -66,7 +66,7 @@ test('应责总监按基地隔离，按品类筛选，分页后仍排除达标�
   )
 })
 
-test('整份周报每个模型只检查一次，单项失败不中断其余指标，主表取数结束即生成报告', async () => {
+test('整份周报每个模型只检查一次，单项失败不中断其余指标，单层明细纳入报告', async () => {
   let inspections = 0
   const call = async (method, args) => {
     if (method === 'inspect_cube_model') {
@@ -96,14 +96,14 @@ test('整份周报每个模型只检查一次，单项失败不中断其余指�
   assert.ok(!files.has('current-drill.json'))
   assert.equal(JSON.parse(files.get('current.json')).records.length, 6)
   const html = files.get(result.filename)
-  assert.doesNotMatch(html, /child-exceptions|drill-toggle|metric-focus|局部异常|下钻未完成/)
+  assert.match(html, /metric-focus/)
   assert.match(html, /CUBE_QUERY_REJECTED/)
   assert.doesNotMatch(html, /物料组/)
   assert.match(html, /甲&lt;乙/)
   assert.doesNotMatch(html, /DEMO-V1|页面演示|NaN/)
 })
 
-test('比较期过慢时保留已查询的比较期，主表先于异常下钻生成', async () => {
+test('比较期过慢时保留已查询的比较期，当期异常优先于比较期', async () => {
   const files = new Map()
   let time = 0,
     history = 0
@@ -134,7 +134,7 @@ test('比较期过慢时保留已查询的比较期，主表先于异常下钻�
   const first = JSON.parse(files.get('current.json')).records[0]
   assert.equal(first.values.全国.prevMonth, undefined)
   assert.equal(JSON.parse(files.get(queries.models.get(first.metric) + '.json')).record.values.全国.prevMonth['[]'], 80)
-  assert.doesNotMatch(files.get(result.filename), /<template class="child-exceptions"/)
+  assert.match(files.get(result.filename), /<template class="child-exceptions"/)
   assert.match(files.get(result.filename), /比较期 · 已预留报告生成时间，剩余查询未执行/)
 })
 
@@ -187,7 +187,7 @@ test('全国当期无记录仍取分维度主表', async () => {
     calls.slice(0, 12),
     [...queries.models.values()].flatMap(model => ['month', 'week'].map(name => ({ model, names: [name] })))
   )
-  assert.ok(calls.every(job => !job.names.includes('exceptions')))
+  assert.ok(calls.some(job => job.names.includes('exceptions')))
   assert.match(files.get(report.filename), /总监甲/)
   assert.equal(report.metrics.find(item => item.metric === '订单满足率').week, null)
   assert.match(files.get(report.filename), /所选范围查询结果无记录/)
@@ -254,7 +254,7 @@ test('品类目标可供物料组筛查，全国目标不直接下传', async ()
   assert.equal(missing.status, 'incomplete')
 })
 
-test('保留可发货天数主表风险和库存数量，不展示下钻缺口', async () => {
+test('保留可发货天数主表风险和库存数量，不出现物料组', async () => {
   const call = async (method, args) => {
     if (method === 'inspect_cube_model') return inspect(args.model, false)
     return {
@@ -270,7 +270,7 @@ test('保留可发货天数主表风险和库存数量，不展示下钻缺口',
   const html = files.get(report.filename)
   assert.match(html, /13.81天/)
   assert.match(html, /data-status-row="severe"/)
-  assert.doesNotMatch(html, /child-exceptions|物料组维度未发布|子级阈值待确认/)
+  assert.doesNotMatch(html, /物料组维度未发布|子级阈值待确认/)
 })
 
 test('物料组按基础量重算，冲突映射与零分母单独排除，严重优先且同级按偏差降序', async () => {
@@ -343,7 +343,7 @@ test('低于目标和超过目标均按相对偏差排序，保留同名总监�
   )
 })
 
-test('相同库存快照仅取主表，不再查询商品或物料字典', async () => {
+test('库存快照取主表及单层明细，不再查询商品或物料字典', async () => {
   const stock = queries.models.get('可发货天数')
   const mapping = 'agents_scm_material_in_out_summary_d'
   let skuCalls = 0
@@ -380,7 +380,7 @@ test('相同库存快照仅取主表，不再查询商品或物料字典', async
   const report = await weekly.runWeekly({ ...period, rules: { 可发货天数: daysPolicy } }, call, (k, v) => files.set(k, v), new AbortController().signal, template)
   assert.equal(skuCalls, 0)
   const record = JSON.parse(files.get(stock + '.json')).record
-  assert.ok(!Object.hasOwn(record, 'details'))
+  assert.deepEqual(record.details.map(x => x.scope).sort(), ['基地', '应责总监', '品类', '基地', '应责总监', '品类'].sort())
   const html = files.get(report.filename)
   assert.doesNotMatch(html, /material-code|G1/)
   assert.match(html, /现存 45 件/)
@@ -531,7 +531,7 @@ test('每次只执行一个窗口，缺失的总监主表不影响其他维度',
     assert.equal(peak, 1)
     assert.equal(largest, 1)
     const html = files.get(report.filename)
-    assert.doesNotMatch(html, /月累计数据不全|本周未见异常|下钻/)
+    assert.match(html, /月累计数据不全/)
     assert.match(html, /总监甲/)
     assert.equal(JSON.parse(files.get(queries.models.get('准交率') + '.json')).record.gaps.includes('应责总监 month · 无记录'), mixed)
   }
@@ -643,7 +643,7 @@ test('区域订单满足率按物料组汇总，准交率交由服务端按物�
     await assert.rejects(queries.queryExceptions({ ...period, metric, scope: regionScope, policy: { 全国: rule } }, call), /区域指标/)
 })
 
-test('区域两期独立列出四项指标，仅展示大区合计及省区主表', async () => {
+test('区域两期独立列出四项指标，大区和省区均直接展示销售组', async () => {
   const files = new Map()
   const call = async (method, args) => {
     if (method === 'inspect_cube_model') return regionalModel(args.model, ['sales_group_name', 'material_group_name'])
@@ -672,10 +672,11 @@ test('区域两期独立列出四项指标，仅展示大区合计及省区主�
   const html = files.get(report.filename)
   const area = html.split('<section class="section" id="region">')[1].split('</section>')[0]
   assert.doesNotMatch(area, /货龄|可发货|基地|品类/)
-  assert.doesNotMatch(area, /组A|组B|局部异常|销售组|物料组|见省区|尚未核全/)
-  assert.equal(area.match(/一省/g)?.length, 2)
+  assert.doesNotMatch(area, /组B|物料组|见省区|>尚未核全</)
+  assert.equal(area.match(/组A/g)?.length, 16)
+  assert.equal(area.match(/<td>甲区<\/td><td>一省<\/td>/g)?.length, 2)
   assert.match(area, /大区合计/)
-  assert.doesNotMatch(html, /href="#region-week"/)
+  assert.match(html, /href="#region-week"/)
 })
 
 test('区域查询按页前进并绑定批次，跨页不能重复计算，服务中断时不展示半组数值', async () => {
@@ -769,7 +770,7 @@ test('主表和完整同比一次交付，成功查询不重复', async () => {
   assert.match(files.get(base.directory + '/' + base.filename), /无业务数据/)
   assert.equal(
     [...seen].some(k => k.includes('regional_groups') || k.includes('exceptions')),
-    false
+    true
   )
   assert.equal(duplicates, 0)
   assert.doesNotMatch(files.get(base.directory + '/' + base.filename), /等待续查|阶段报告|见省区/)
@@ -996,7 +997,7 @@ function managedOptions() {
     if (method === 'inspect_cube_model') return regionalModel(args.model, ['sales_group_name', 'material_group_name', 'metric_result', 'expected_generation'])
     assert.equal(args.queries.length, 1)
     const { name, query } = args.queries[0]
-    const row = { value_final: 80, numerator_final: 80, denominator_final: 100 }
+    const row = { value_final: 80, numerator_final: 80, denominator_final: query.measures[0].includes('stock_turnover') ? 1 : 100 }
     for (const d of query.dimensions || [])
       row[d.split('.')[1]] = d.endsWith('.metric_result') ? JSON.stringify({ dataset_generation: 'batch-A', snapshotDate: query.timeDimensions[0].dateRange[1] }) : '甲'
     return regionReply(name, [row])
@@ -1023,9 +1024,9 @@ test('程序连续完成六项取数和校验，AI 仅交判断，交付失败�
   const brief = await run({ ...options, input: { action: 'report', ...period } })
   assert.equal(brief.status, 'analysis')
   assert.equal(brief.coverage.length, 6)
-  assert.deepEqual(Object.keys(brief.stats), ['模型与全国当期', '全国比较期', '当期维度', '维度比较期'])
-  assert.ok(brief.coverage.every(c => !('incomplete' in c) && !('exceptions' in c)))
-  assert.ok(brief.facts.every(f => !f.scope.includes('下钻')))
+  assert.deepEqual(Object.keys(brief.stats), ['模型与全国当期', '当期维度', '品类交叉明细', '销售组明细', '全国比较期', '维度比较期'])
+  assert.ok(brief.coverage.every(c => c.incomplete.length === 0 && c.exceptions.品类 === c.exceptions.基地))
+  assert.ok(brief.facts.some(f => f.scope === '应责总监下钻'))
   assert.equal(writes.length, 0)
   const n = requests.length
   const input = { action: 'deliver', resumeId: brief.resumeId, analysisJson: JSON.stringify([recommendation]) }
@@ -1075,6 +1076,39 @@ test('中断时不输出半成品，原会话可无日期和规则续查，已�
   assert.equal(brief.stats['模型与全国当期'].reused, 2)
   assert.equal(requests.filter(([, a]) => a.model === queries.models.get('作废率')).length, 1)
   assert.equal(writes.length, 0)
+})
+
+test('断网或网关响应异常不作为业务缺数，保留断点，下一轮复用成功请求', async () => {
+  for (const [failure, expected] of [
+    [
+      () => {
+        throw Error('GEA_NETWORK_FAILED: getaddrinfo ENOTFOUND')
+      },
+      'GEA_NETWORK_FAILED'
+    ],
+    [
+      () => {
+        throw Error('fetch failed')
+      },
+      'GEA_NETWORK_FAILED'
+    ],
+    [() => JSON.stringify({ code: 'GEA_NETWORK_FAILED' }), 'GEA_NETWORK_FAILED'],
+    [() => ({}), 'GEA_MCP_RESULT_INVALID']
+  ]) {
+    const run = flow.createWorkflow()
+    const { options, writes, presentations } = managedOptions()
+    let count = 0
+    const first = await run({ ...options, turn: 1, input: { action: 'report', ...period }, call: (m, a) => (++count === 21 ? failure() : options.call(m, a)) })
+    assert.equal(first.status, 'paused')
+    assert.equal(first.reason, expected)
+    assert.equal(first.failedQuery.stage, '当期维度')
+    assert.ok(count <= 22)
+    assert.deepEqual(await run({ ...options, turn: 1, input: first.resumeAfterTurn }), first)
+    const brief = await run({ ...options, turn: 2, input: first.resumeAfterTurn })
+    assert.equal(brief.status, 'analysis')
+    assert.equal(brief.stats['模型与全国当期'].reused, 18)
+    assert.equal(writes.length + presentations.length, 0)
+  }
 })
 
 test('分析不允许伪造数值、执行状态、额外字段、标记和重复证据', () => {
@@ -1141,7 +1175,7 @@ test('同批次同快照的库存主表复用有效周值，快照不同或返�
   }
 })
 
-test('全国比较期服务中断后，续查只重试失败请求，跨自然周仍保持原报告区间与全部指标结果', async () => {
+test('当期维度服务中断后，续查只重试失败请求，跨自然周仍保持原报告区间与全部指标结果', async () => {
   const run = flow.createWorkflow()
   const { options, requests, writes, presentations } = managedOptions()
   let attempted = 0
@@ -1164,13 +1198,13 @@ test('全国比较期服务中断后，续查只重试失败请求，跨自然�
   assert.equal(paused.status, 'paused')
   assert.equal(paused.reason, 'CUBE_UNAVAILABLE')
   assert.equal(paused.next, undefined)
-  assert.equal(paused.stats['全国比较期'].requests, 2)
+  assert.equal(paused.stats['当期维度'].requests, 2)
   assert.equal(writes.length, 0)
   assert.equal(presentations.length, 0)
   const continued = await run({ ...options, input: paused.resumeAfterTurn, now: () => Date.parse('2026-12-21T06:27:00Z') })
   assert.deepEqual(requests[19], failed)
   assert.equal(continued.stats['模型与全国当期'].reused, 18)
-  assert.equal(continued.stats['全国比较期'].reused, 1)
+  assert.equal(continued.stats['当期维度'].reused, 1)
   assert.deepEqual(continued.week, ['2026-12-07', '2026-12-13'])
   const clean = managedOptions()
   const reference = await run({ ...clean.options, now, input })
@@ -1216,7 +1250,7 @@ test('身份切换和写入失败均不提前展示，交付重试无需重新�
   assert.equal(presentations.length, 1)
 })
 
-test('区域查询被拒时独立复核加工批次，确认切换后清空缓存并按原周次重取一次', async () => {
+test('当期主表未完成即遇切批则停止，不追新批次', async () => {
   const { options, writes, presentations, requests } = managedOptions()
   const run = flow.createWorkflow()
   let refresh = false
@@ -1230,26 +1264,15 @@ test('区域查询被拒时独立复核加工批次，确认切换后清空缓�
     return refresh ? JSON.parse(JSON.stringify(result).replaceAll('batch-A', 'batch-B')) : result
   }
   const interrupted = await run({ ...options, call, now: () => (refresh ? 245000 : 0), input: { action: 'report', ...period } })
-  assert.equal(interrupted.reason, 'GEA_WEEKLY_GENERATION_CHANGED')
+  assert.equal(interrupted.status, 'stopped')
+  assert.equal(interrupted.reason, 'CUBE_QUERY_REJECTED')
   assert.equal(interrupted.failedQuery.stage, '当期维度')
   assert.equal(interrupted.failedQuery.generation, 'batch-A')
   assert.equal(interrupted.failedQuery.latestGeneration, 'batch-B')
   assert.equal(interrupted.stats['批次复核'].requests, 1)
-  assert.equal(interrupted.next.action, 'resume')
-  assert.equal(writes.length, 0)
-  const idx = requests.length
-  const brief = await run({ ...options, call, input: interrupted.next })
-  assert.equal(brief.generation, 'batch-B')
-  assert.equal(brief.status, 'analysis')
-  assert.deepEqual(brief.week, [period.start, period.end])
-  assert.equal(brief.totals.requests, requests.length + 1)
-  assert.equal(requests[idx][0], 'inspect_cube_model')
-  assert.ok(!JSON.stringify(requests.slice(idx)).includes('batch-A'))
-  const result = await run({ ...options, call, input: { action: 'deliver', resumeId: brief.resumeId, analysisJson: JSON.stringify([recommendation]) } })
-  assert.equal(writes.length, 1)
-  assert.doesNotMatch(writes[0].html, /batch-A|CUBE_QUERY_REJECTED/)
-  assert.match(writes[0].html, /batch-B/)
-  assert.deepEqual(presentations, [result.path])
+  assert.equal(interrupted.next, undefined)
+  assert.equal(requests.filter(([m]) => m === 'inspect_cube_model').length, 6)
+  assert.equal(writes.length + presentations.length, 0)
 })
 
 test('同批次查询被拒时阻止误交付，持续切换批次也不反复重跑', async () => {
@@ -1266,12 +1289,12 @@ test('同批次查询被拒时阻止误交付，持续切换批次也不反复�
       return changed ? JSON.parse(JSON.stringify(result).replaceAll('batch-A', 'batch-' + rejected)) : result
     }
     const first = await run({ ...options, call, input: { action: 'report', ...period } })
-    const last = changed ? await run({ ...options, call, input: first.next }) : first
+    const last = first
     assert.equal(last.status, 'stopped')
     assert.equal(last.reason, 'CUBE_QUERY_REJECTED')
     assert.equal(last.next, undefined)
     assert.equal(last.resumeAfterTurn, undefined)
-    assert.equal(rejected, changed ? 2 : 1)
+    assert.equal(rejected, 1)
     assert.equal(writes.length, 0)
     assert.equal(presentations.length, 0)
   }
@@ -1432,7 +1455,7 @@ test('区域准交率只复用可核验单行，保守达标才跳过，边界�
   assert.deepEqual(checks, [['D', 'E'], ['F'], ['G']])
 })
 
-test('即使已发布商品、销售组、物料组，整份周报也只查询主表维度并按同批次交付', async () => {
+test('即使已发布商品、销售组、物料组，整份周报只查单层交叉及销售组，按同批次交付', async () => {
   const { options, requests, writes } = managedOptions()
   const run = flow.createWorkflow()
   const call = async (method, args) => {
@@ -1451,17 +1474,166 @@ test('即使已发布商品、销售组、物料组，整份周报也只查询�
       continue
     }
     for (const job of args.queries) {
-      assert.ok(['month', 'week', 'prevMonth', 'prevWeek', 'yearMonth', 'yearWeek'].includes(job.name))
+      assert.ok(['month', 'week', 'prevMonth', 'prevWeek', 'yearMonth', 'yearWeek', 'exceptions', 'regional_groups'].includes(job.name))
       dimensions.add((job.query.dimensions || []).map(k => k.split('.')[1]).join('/'))
     }
   }
-  assert.deepEqual(dimensions, new Set(['metric_result', 'base_name', 'base_name/director_name', 'category_name', 'region_name', 'region_name/province_name']))
+  assert.deepEqual(
+    dimensions,
+    new Set([
+      'metric_result',
+      'base_name',
+      'base_name/director_name',
+      'category_name',
+      'region_name',
+      'region_name/province_name',
+      'base_name/category_name',
+      'base_name/director_name/category_name',
+      'region_name/province_name/sales_group_name'
+    ])
+  )
   assert.equal(brief.totals.requests, requests.length)
   const receipt = await run({ ...options, input: { action: 'deliver', resumeId: brief.resumeId, analysisJson: JSON.stringify([recommendation]) } })
   assert.equal(receipt.status, 'delivered')
   const html = writes[0].html
-  assert.doesNotMatch(html, /child-exceptions|drill-|metric-focus|local-risk|下钻|局部异常|物料组|销售组|尚未核全/)
+  assert.doesNotMatch(html, /物料组|attachDrills\(table\)|>尚未核全</)
+  assert.match(html, /销售组异常/)
+  assert.match(html, /<template class="child-exceptions"/)
   assert.match(html, /仅看风险/)
   assert.match(html, /大区合计/)
   assert.equal(html.match(/<section class="section"/g).length, 6)
+})
+
+test('本周按上海已结束业务日截断，周一不生成空周报，跨年仍按实际日期', () => {
+  assert.deepEqual(flow.request({ weeksAgo: 0 }, Date.parse('2026-12-17T07:00:00Z')), flow.request({ start: '2026-12-14', end: '2026-12-16' }))
+  assert.throws(() => flow.request({ weeksAgo: 0 }, Date.parse('2026-12-13T16:00:00Z')), /尚无已结束/)
+  const dates = flow.request({ weeksAgo: 0 }, Date.parse('2027-01-02T03:15:00Z'))
+  assert.deepEqual([dates.start, dates.end], ['2026-12-28', '2027-01-01'])
+})
+
+test('当期主表完成后切批，保留原批次结果、明确未查完的层级，不向新批次重发', async () => {
+  for (const [job, stage] of [
+    ['exceptions', '品类交叉明细'],
+    ['regional_groups', '销售组明细'],
+    ['prevMonth', '全国比较期']
+  ]) {
+    const { options, writes, requests } = managedOptions()
+    const run = flow.createWorkflow()
+    let cut = false
+    const call = async (m, a) => {
+      if (!cut && a.queries?.[0].name === job) {
+        cut = true
+        throw Error('CUBE_QUERY_REJECTED')
+      }
+      const result = await options.call(m, a)
+      return cut && !a.queries?.[0].query.filters && a.queries?.[0].query.dimensions?.some(k => k.endsWith('.metric_result'))
+        ? JSON.parse(JSON.stringify(result).replaceAll('batch-A', 'batch-B'))
+        : result
+    }
+    const brief = await run({ ...options, call, input: { action: 'report', ...period } })
+    assert.equal(brief.status, 'analysis')
+    assert.equal(brief.generation, 'batch-A')
+    assert.equal(brief.cutoff, stage)
+    assert.ok(brief.limited)
+    assert.equal(requests.filter(([m]) => m === 'inspect_cube_model').length, 6)
+    assert.equal(brief.stats['批次复核'].requests, 1)
+    const delivered = await run({ ...options, input: { action: 'deliver', resumeId: brief.resumeId, analysisJson: JSON.stringify([recommendation]) } })
+    assert.equal(delivered.cutoff, stage)
+    assert.equal(delivered.generation, 'batch-A')
+    assert.match(writes[0].html, /原批次已切换/)
+    assert.doesNotMatch(writes[0].html, /batch-B|CUBE_QUERY_REJECTED/)
+  }
+})
+
+test('先反向分组再取前五，品类方向仍可见基地前五之外的异常，库存同快照复用', async () => {
+  const { options, requests, writes } = managedOptions()
+  const run = flow.createWorkflow()
+  const call = async (method, args) => {
+    const result = await options.call(method, args)
+    const job = args.queries?.[0]
+    if (job?.name !== 'exceptions') return result
+    assert.ok(job.query.filters.some(f => f.member.endsWith('.expected_generation') && f.values[0] === 'batch-A'))
+    if (!job.query.measures[0].startsWith(queries.models.get('订单满足率') + '.')) return result
+    const rows = Array.from({ length: 8 }, (_, i) => ({
+      base_name: '北基地',
+      director_name: '甲',
+      category_name: '品类' + i,
+      value_final: 70 + i
+    }))
+    return regionReply(job.name, rows)
+  }
+  const brief = await run({ ...options, call, input: { action: 'report', ...period } })
+  const info = brief.coverage.find(c => c.metric === '订单满足率')
+  assert.equal(info.exceptions.基地, 8)
+  assert.equal(info.exceptions.品类, 8)
+  assert.equal(info.exceptions.应责总监, 8)
+  const jobs = requests.flatMap(([, args]) => args.queries || []).filter(x => x.name === 'exceptions')
+  assert.equal(jobs.length, 20)
+  assert.equal(jobs.filter(x => x.query.dimensions.length === 2).length, 10)
+  assert.equal(new Set(jobs.map(x => JSON.stringify(x))).size, 20)
+  await run({ ...options, input: { action: 'deliver', resumeId: brief.resumeId, analysisJson: JSON.stringify([recommendation]) } })
+  const html = writes[0].html
+  const base = html.split('id="base-week"')[1].split('</section>')[0]
+  const category = html.split('id="category-week"')[1].split('</section>')[0]
+  assert.doesNotMatch(base, /品类7/)
+  assert.match(category, /品类7<template class="child-exceptions">[\s\S]*?<th>基地<\/th>[\s\S]*?北基地[\s\S]*?77\.00%/)
+  assert.doesNotMatch(html, /2026-12-14|2026-12-16|物料组|attachDrills\(table\)/)
+})
+
+test('整报销售组兜底仅采用唯一客户归属与可加总基础量，准交率无去重字段时不发起替代查询', async () => {
+  const jobs = []
+  const call = async (method, args) => {
+    if (method === 'inspect_cube_model') {
+      if (args.model !== 'dealer_data_qa') return regionalModel(args.model)
+      return {
+        semanticModel: [
+          {
+            name: args.model,
+            dimensions: ['cust_code', 'region_name', 'province_region_name', 'sales_group_code', 'sales_group_name'].map(k => ({
+              name: args.model + '.' + k,
+              aliasMember: 'agents_dim_dealer_data_d.' + k
+            }))
+          }
+        ]
+      }
+    }
+    const job = args.queries[0]
+    jobs.push(job)
+    if (job.name === 'sales_lookup')
+      return regionReply(
+        job.name,
+        ['甲', '乙'].map(c => ({
+          'agents_dim_dealer_data_d.cust_code': c,
+          'agents_dim_dealer_data_d.region_name': '东区',
+          'agents_dim_dealer_data_d.province_region_name': '一省',
+          'agents_dim_dealer_data_d.sales_group_code': 'A',
+          'agents_dim_dealer_data_d.sales_group_name': '一组'
+        }))
+      )
+    return regionReply(
+      job.name,
+      [
+        ['甲', 0, 1],
+        ['乙', 90, 99]
+      ].map(([customer_code, numerator_final, denominator_final]) => ({
+        region_name: '东区',
+        province_name: '一省',
+        customer_code,
+        numerator_final,
+        denominator_final
+      }))
+    )
+  }
+  const request = { ...period, scope: regionScope, policy: { child: rule }, salesOnly: true }
+  const fulfilled = await queries.queryExceptions({ ...request, metric: '订单满足率' }, call)
+  assert.equal(fulfilled.status, 'complete')
+  assert.deepEqual(
+    fulfilled.exceptions.map(x => [x.leaf, x.child, x.value]),
+    [['销售组', '一组', 90]]
+  )
+  const ontime = await queries.queryExceptions({ ...request, metric: '准交率' }, call)
+  assert.equal(ontime.status, 'incomplete')
+  assert.match(ontime.gaps.join(''), /去重/)
+  assert.equal(jobs.length, 2)
+  assert.doesNotMatch(JSON.stringify(jobs), /sku_code|material_group/)
 })

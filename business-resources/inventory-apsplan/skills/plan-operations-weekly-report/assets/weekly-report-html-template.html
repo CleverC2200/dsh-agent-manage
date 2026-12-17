@@ -214,8 +214,29 @@
     .status.info { color: var(--neutral); background: var(--neutral-soft); }
     .kpi-value { margin-top: 16px; font-size: 23px; line-height: 1.15; font-weight: 700; letter-spacing: -.04em; }
     .kpi-target { margin-top: 8px; color: var(--muted); font-size: 10px; }
+    .local-risk { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 10px; font-size: 11px; }
+    .local-risk a { color: var(--brand); text-underline-offset: 3px; }
+    .local-risk span { color: var(--muted); }
     .stock-quantity { display: block; color: var(--muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
     .stock-quantity > span { display: block; white-space: nowrap; }
+    #metric-focus { scroll-margin-top: 116px; margin-top: 16px; }
+    #metric-focus .focus-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+    #metric-focus strong { margin-right: auto; }
+    #metric-focus .focus-bar button { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text); padding: 0 12px; height: 36px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    #metric-focus .focus-bar button:hover { color: var(--brand); background: var(--hover-bg); }
+    #metric-focus .focus-bar button[aria-pressed="true"] { color: var(--brand); border-color: var(--brand); }
+    #metric-focus .focus-bar button:last-child { border: 1px solid var(--line); border-radius: 8px; }
+    #metric-focus .focus-bar strong { font-size: 14px; }
+    #metric-focus td .stock-quantity { color: var(--text); font-size: 12px; }
+    #metric-focus > .drill-panel { overflow: auto; max-height: 560px; }
+    #metric-focus > .drill-panel > table { min-width: 1060px; table-layout: auto; }
+    #metric-focus > .drill-panel > table > thead th { position: sticky; top: 0; z-index: 2; }
+    #metric-focus .drill-panel .material-groups { max-height: 340px; }
+    #metric-focus > .drill-panel > table > tbody > tr:not(.drill-row) > td { text-align: left; }
+    #metric-focus > .drill-panel > table > tbody > tr:not(.drill-row) > td:last-child { text-align: center; }
+    #metric-focus > .drill-panel > table > thead th:last-child { text-align: center; }
+    @media(max-width:600px) { #metric-focus .focus-bar strong { width: 100%; } #metric-focus .focus-bar button { padding: 0 6px; } }
+    @media print { #metric-focus { display: none; } }
     h3[id] { scroll-margin-top: 118px; }
     .delta { margin-top: 16px; display: grid; gap: 4px; color: var(--text); font-size: 10px; }
     .delta-row { display: flex; justify-content: space-between; gap: 8px; }
@@ -239,8 +260,36 @@
     th { height: 38px; padding: 0 14px; text-align: left; color: #59616d; background: var(--soft); border-bottom: 1px solid var(--line); font-size: 11px; font-weight: 800; white-space: nowrap; }
     td { height: 44px; padding: 8px 14px; border-bottom: 1px solid var(--divider); vertical-align: middle; }
     tbody tr:last-child td { border-bottom: 0; }
+    .drill-toggle { display: block; width: fit-content; margin-top: 3px; padding: 2px 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 11px; cursor: pointer; white-space: nowrap; }
+    .drill-toggle::before { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 7px 2px 1px; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); }
+    .drill-toggle[aria-expanded="true"]::before { transform: rotate(135deg); }
+    .drill-toggle:hover, .drill-toggle[aria-expanded="true"] { color: var(--brand); }
+    .drill-row > td { padding: 8px 14px 14px; background: var(--subtle); }
+    .drill-panel { contain: inline-size; background: white; border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
+    .drill-panel:not(.material-groups) > table { min-width: 850px; }
+    .drill-panel table { min-width: 0; width: 100%; table-layout: fixed; }
+    .drill-panel th, .drill-panel td { padding: 6px 12px; height: 34px; }
+    .drill-panel :is(th, td):is(:nth-child(3), :nth-child(4)) { text-align: right; font-variant-numeric: tabular-nums; }
+    .drill-panel :is(th, td):last-child { text-align: center; }
+    .drill-panel .drill-row > td { padding: 8px 12px; background: var(--subtle); }
+    .drill-panel.material-groups { overflow: auto; max-height: 420px; }
+    .material-groups > table { min-width: 1040px; }
+    .material-groups th { position: sticky; top: 0; z-index: 1; background: var(--soft); }
+    .material-groups :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
+    .material-groups :is(th, td):first-child { width: 21%; }
+    .material-groups :is(th, td):nth-child(2) { width: 8%; }
+    .material-groups :is(th, td):nth-child(3) { text-align: left; }
+    .material-groups :is(th, td):nth-last-child(3) { width: 18%; }
+    .material-groups :is(th, td):nth-last-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
+    .drill-panel td:has(> .stock-quantity) { text-align: right; }
+    .sales-code { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); }
     .region-table > table > tbody > .region-total > td { background: var(--soft); font-weight: 700; color: var(--text); }
-    .region-table > table > tbody > tr:not(.region-total) > td:nth-child(2) { padding-left: 24px; }
+    .region-table > table > tbody > tr:not(.region-total):not(.drill-row) > td:nth-child(2) { padding-left: 24px; }
+    .region-table .drill-toggle { display: inline-flex; margin: 0; white-space: nowrap; }
+    .region-table .drill-panel > table th:first-child { width: 24%; }
+    .region-table .drill-panel > table th:nth-child(5) { width: 25%; }
+    .region-table .drill-panel > table :is(td,th):nth-child(3) { text-align: left; }
+    @media print { .drill-panel.material-groups { max-height: none; overflow: visible; } .material-groups > table { min-width: 0; } }
     tbody tr:hover { background: var(--hover-bg); }
     td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     .bad { color: var(--red); font-weight: 800; }
@@ -416,9 +465,9 @@
               <thead><tr><th>基地</th><th class="num">满足率</th><th class="num">环比</th><th class="num">同比</th><th class="num">准交率</th><th class="num">环比</th><th class="num">60天+占比</th><th class="num">环比</th><th class="num">可发货天数</th><th class="num">环比</th></tr></thead>
               <tbody>
                 <tr><td>华东基地</td><td class="num good">96.18%</td><td class="num good">+0.62</td><td class="num">+0.31</td><td class="num">98.72%</td><td class="num">+0.18</td><td class="num">6.24%</td><td class="num">-0.41</td><td class="num">9.4</td><td class="num">-0.6</td></tr>
-                <tr class="warning-row" data-status-row="warning"><td>华南基地</td><td class="num">94.61%</td><td class="num bad">-0.73</td><td class="num">-0.22</td><td class="num">98.14%</td><td class="num">+0.11</td><td class="num bad">8.09%</td><td class="num bad">+0.67</td><td class="num">11.7</td><td class="num">+0.2</td></tr>
-                <tr class="risk-row" data-status-row="severe"><td>西南基地</td><td class="num bad">89.76%</td><td class="num bad">-2.41</td><td class="num bad">-3.16</td><td class="num bad">94.88%</td><td class="num bad">-1.62</td><td class="num bad">10.42%</td><td class="num bad">+1.28</td><td class="num bad">14.9</td><td class="num bad">+2.1</td></tr>
-                <tr class="warning-row" data-status-row="warning"><td>中原基地</td><td class="num">92.84%</td><td class="num">-0.38</td><td class="num">+0.14</td><td class="num bad">96.02%</td><td class="num bad">-0.86</td><td class="num">7.18%</td><td class="num">-0.09</td><td class="num">10.5</td><td class="num">-0.4</td></tr>
+                <tr class="warning-row" data-status-row="warning"><td>华南基地<template class="child-exceptions"><table><thead><tr><th>品类</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="warning"><td>休闲</td><td>60天+货龄占比</td><td>10.48%</td><td>≤ 7.00%</td><td>预警</td></tr></tbody></table></template></td><td class="num">94.61%</td><td class="num bad">-0.73</td><td class="num">-0.22</td><td class="num">98.14%</td><td class="num">+0.11</td><td class="num bad">8.09%</td><td class="num bad">+0.67</td><td class="num">11.7</td><td class="num">+0.2</td></tr>
+                <tr class="risk-row" data-status-row="severe"><td>西南基地<template class="child-exceptions"><table><thead><tr><th>品类</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="severe"><td>水饺</td><td>订单满足率</td><td>86.10%</td><td>≥ 95.00%</td><td>严重</td></tr><tr data-status="severe"><td>预制食材</td><td>准交率</td><td>93.20%</td><td>≥ 98.50%</td><td>严重</td></tr></tbody></table></template></td><td class="num bad">89.76%</td><td class="num bad">-2.41</td><td class="num bad">-3.16</td><td class="num bad">94.88%</td><td class="num bad">-1.62</td><td class="num bad">10.42%</td><td class="num bad">+1.28</td><td class="num bad">14.9</td><td class="num bad">+2.1</td></tr>
+                <tr class="warning-row" data-status-row="warning"><td>中原基地<template class="child-exceptions"><table><thead><tr><th>品类</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="warning"><td>汤圆</td><td>准交率</td><td>95.42%</td><td>≥ 98.50%</td><td>预警</td></tr></tbody></table></template></td><td class="num">92.84%</td><td class="num">-0.38</td><td class="num">+0.14</td><td class="num bad">96.02%</td><td class="num bad">-0.86</td><td class="num">7.18%</td><td class="num">-0.09</td><td class="num">10.5</td><td class="num">-0.4</td></tr>
               </tbody>
             </table>
           </div>
@@ -429,9 +478,9 @@
               <thead><tr><th>基地</th><th class="num">满足率本周</th><th class="num">周环比</th><th class="num">周同比</th><th class="num">准交率本周</th><th class="num">周环比</th><th class="num">60天+占比</th><th class="num">周环比</th><th class="num">可发货天数</th><th class="num">周环比</th></tr></thead>
               <tbody>
                 <tr><td>华东基地</td><td class="num good">96.42%</td><td class="num">+0.34</td><td class="num">+0.52</td><td class="num">98.54%</td><td class="num">-0.08</td><td class="num">6.11%</td><td class="num">-0.16</td><td class="num">9.1</td><td class="num">-0.4</td></tr>
-                <tr class="warning-row" data-status-row="warning"><td>华南基地</td><td class="num">93.88%</td><td class="num bad">-1.08</td><td class="num">-0.47</td><td class="num">97.92%</td><td class="num">-0.31</td><td class="num bad">8.32%</td><td class="num bad">+0.42</td><td class="num">11.9</td><td class="num">+0.5</td></tr>
-                <tr class="risk-row" data-status-row="severe"><td>西南基地</td><td class="num bad">88.91%</td><td class="num bad">-2.76</td><td class="num bad">-3.62</td><td class="num bad">93.72%</td><td class="num bad">-2.18</td><td class="num bad">10.86%</td><td class="num bad">+0.73</td><td class="num bad">15.6</td><td class="num bad">+1.7</td></tr>
-                <tr class="warning-row" data-status-row="warning"><td>中原基地</td><td class="num">92.47%</td><td class="num">-0.61</td><td class="num">+0.26</td><td class="num bad">95.46%</td><td class="num bad">-1.03</td><td class="num">7.05%</td><td class="num">-0.18</td><td class="num">10.2</td><td class="num">-0.6</td></tr>
+                <tr class="warning-row" data-status-row="warning"><td>华南基地<template class="child-exceptions"><table><thead><tr><th>品类</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="warning"><td>休闲</td><td>60天+货龄占比</td><td>11.02%</td><td>≤ 7.00%</td><td>预警</td></tr></tbody></table></template></td><td class="num">93.88%</td><td class="num bad">-1.08</td><td class="num">-0.47</td><td class="num">97.92%</td><td class="num">-0.31</td><td class="num bad">8.32%</td><td class="num bad">+0.42</td><td class="num">11.9</td><td class="num">+0.5</td></tr>
+                <tr class="risk-row" data-status-row="severe"><td>西南基地<template class="child-exceptions"><table><thead><tr><th>品类</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="severe"><td>水饺</td><td>订单满足率</td><td>85.32%</td><td>≥ 95.00%</td><td>严重</td></tr><tr data-status="severe"><td>预制食材</td><td>准交率</td><td>92.75%</td><td>≥ 98.50%</td><td>严重</td></tr></tbody></table></template></td><td class="num bad">88.91%</td><td class="num bad">-2.76</td><td class="num bad">-3.62</td><td class="num bad">93.72%</td><td class="num bad">-2.18</td><td class="num bad">10.86%</td><td class="num bad">+0.73</td><td class="num bad">15.6</td><td class="num bad">+1.7</td></tr>
+                <tr class="warning-row" data-status-row="warning"><td>中原基地<template class="child-exceptions"><table><thead><tr><th>品类</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="warning"><td>汤圆</td><td>准交率</td><td>94.86%</td><td>≥ 98.50%</td><td>预警</td></tr></tbody></table></template></td><td class="num">92.47%</td><td class="num">-0.61</td><td class="num">+0.26</td><td class="num bad">95.46%</td><td class="num bad">-1.03</td><td class="num">7.05%</td><td class="num">-0.18</td><td class="num">10.2</td><td class="num">-0.6</td></tr>
               </tbody>
             </table>
           </div>
@@ -462,9 +511,9 @@
               <thead><tr><th>应责总监</th><th>对应范围</th><th class="num">满足率</th><th class="num">环比</th><th class="num">准交率</th><th class="num">60天+占比</th><th class="num">可发货天数</th><th>状态</th></tr></thead>
               <tbody>
                 <tr><td>总监 A</td><td>华东基地</td><td class="num good">96.18%</td><td class="num">+0.62</td><td class="num">98.72%</td><td class="num">6.24%</td><td class="num">9.4</td><td><span class="status healthy">达标</span></td></tr>
-                <tr class="warning-row" data-status-row="warning"><td>总监 B</td><td>华南基地</td><td class="num">94.61%</td><td class="num bad">-0.73</td><td class="num">98.14%</td><td class="num bad">8.09%</td><td class="num">11.7</td><td><span class="status warning">预警</span></td></tr>
-                <tr class="risk-row" data-status-row="severe"><td>总监 C</td><td>西南基地</td><td class="num bad">89.76%</td><td class="num bad">-2.41</td><td class="num bad">94.88%</td><td class="num bad">10.42%</td><td class="num bad">14.9</td><td><span class="status severe">严重</span></td></tr>
-                <tr class="warning-row" data-status-row="warning"><td>总监 D</td><td>中原基地</td><td class="num">92.84%</td><td class="num">-0.38</td><td class="num bad">96.02%</td><td class="num">7.18%</td><td class="num">10.5</td><td><span class="status warning">预警</span></td></tr>
+                <tr class="warning-row" data-status-row="warning"><td>总监 B<template class="child-exceptions"><table><thead><tr><th>品类</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="warning"><td>休闲</td><td>60天+货龄占比</td><td>10.48%</td><td>≤ 7.00%</td><td>预警</td></tr></tbody></table></template></td><td>华南基地</td><td class="num">94.61%</td><td class="num bad">-0.73</td><td class="num">98.14%</td><td class="num bad">8.09%</td><td class="num">11.7</td><td><span class="status warning">预警</span></td></tr>
+                <tr class="risk-row" data-status-row="severe"><td>总监 C<template class="child-exceptions"><table><thead><tr><th>品类</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="severe"><td>水饺</td><td>订单满足率</td><td>86.10%</td><td>≥ 95.00%</td><td>严重</td></tr><tr data-status="severe"><td>预制食材</td><td>准交率</td><td>93.20%</td><td>≥ 98.50%</td><td>严重</td></tr></tbody></table></template></td><td>西南基地</td><td class="num bad">89.76%</td><td class="num bad">-2.41</td><td class="num bad">94.88%</td><td class="num bad">10.42%</td><td class="num bad">14.9</td><td><span class="status severe">严重</span></td></tr>
+                <tr class="warning-row" data-status-row="warning"><td>总监 D<template class="child-exceptions"><table><thead><tr><th>品类</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="warning"><td>汤圆</td><td>准交率</td><td>95.42%</td><td>≥ 98.50%</td><td>预警</td></tr></tbody></table></template></td><td>中原基地</td><td class="num">92.84%</td><td class="num">-0.38</td><td class="num bad">96.02%</td><td class="num">7.18%</td><td class="num">10.5</td><td><span class="status warning">预警</span></td></tr>
               </tbody>
             </table>
           </div>
@@ -475,9 +524,9 @@
               <thead><tr><th>应责总监</th><th>对应范围</th><th class="num">满足率本周</th><th class="num">周环比</th><th class="num">准交率本周</th><th class="num">60天+占比</th><th class="num">可发货天数</th><th>状态</th></tr></thead>
               <tbody>
                 <tr><td>总监 A</td><td>华东基地</td><td class="num good">96.42%</td><td class="num">+0.34</td><td class="num">98.54%</td><td class="num">6.11%</td><td class="num">9.1</td><td><span class="status healthy">达标</span></td></tr>
-                <tr class="warning-row" data-status-row="warning"><td>总监 B</td><td>华南基地</td><td class="num">93.88%</td><td class="num bad">-1.08</td><td class="num">97.92%</td><td class="num bad">8.32%</td><td class="num">11.9</td><td><span class="status warning">预警</span></td></tr>
-                <tr class="risk-row" data-status-row="severe"><td>总监 C</td><td>西南基地</td><td class="num bad">88.91%</td><td class="num bad">-2.76</td><td class="num bad">93.72%</td><td class="num bad">10.86%</td><td class="num bad">15.6</td><td><span class="status severe">严重</span></td></tr>
-                <tr class="warning-row" data-status-row="warning"><td>总监 D</td><td>中原基地</td><td class="num">92.47%</td><td class="num">-0.61</td><td class="num bad">95.46%</td><td class="num">7.05%</td><td class="num">10.2</td><td><span class="status warning">预警</span></td></tr>
+                <tr class="warning-row" data-status-row="warning"><td>总监 B<template class="child-exceptions"><table><thead><tr><th>品类</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="warning"><td>休闲</td><td>60天+货龄占比</td><td>11.02%</td><td>≤ 7.00%</td><td>预警</td></tr></tbody></table></template></td><td>华南基地</td><td class="num">93.88%</td><td class="num bad">-1.08</td><td class="num">97.92%</td><td class="num bad">8.32%</td><td class="num">11.9</td><td><span class="status warning">预警</span></td></tr>
+                <tr class="risk-row" data-status-row="severe"><td>总监 C<template class="child-exceptions"><table><thead><tr><th>品类</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="severe"><td>水饺</td><td>订单满足率</td><td>85.32%</td><td>≥ 95.00%</td><td>严重</td></tr><tr data-status="severe"><td>预制食材</td><td>准交率</td><td>92.75%</td><td>≥ 98.50%</td><td>严重</td></tr></tbody></table></template></td><td>西南基地</td><td class="num bad">88.91%</td><td class="num bad">-2.76</td><td class="num bad">93.72%</td><td class="num bad">10.86%</td><td class="num bad">15.6</td><td><span class="status severe">严重</span></td></tr>
+                <tr class="warning-row" data-status-row="warning"><td>总监 D<template class="child-exceptions"><table><thead><tr><th>品类</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="warning"><td>汤圆</td><td>准交率</td><td>94.86%</td><td>≥ 98.50%</td><td>预警</td></tr></tbody></table></template></td><td>中原基地</td><td class="num">92.47%</td><td class="num">-0.61</td><td class="num bad">95.46%</td><td class="num">7.05%</td><td class="num">10.2</td><td><span class="status warning">预警</span></td></tr>
               </tbody>
             </table>
           </div>
@@ -503,11 +552,11 @@
               <thead><tr><th>品类</th><th class="num">满足率</th><th class="num">环比</th><th class="num">同比</th><th class="num">可发货天数</th><th class="num">环比</th><th class="num">60天+占比</th><th class="num">环比</th><th>未达成项</th></tr></thead>
               <tbody>
                 <tr><td>面点</td><td class="num good">96.44%</td><td class="num">+0.44</td><td class="num">+0.62</td><td class="num">9.2</td><td class="num">-0.5</td><td class="num">5.68%</td><td class="num">-0.32</td><td>—</td></tr>
-                <tr class="risk-row" data-status-row="severe"><td>水饺</td><td class="num bad">88.73%</td><td class="num bad">-2.86</td><td class="num bad">-3.42</td><td class="num bad">13.8</td><td class="num bad">+1.9</td><td class="num">7.32%</td><td class="num">+0.21</td><td>满足率、可发货天数</td></tr>
-                <tr class="warning-row" data-status-row="warning"><td>汤圆</td><td class="num">94.28%</td><td class="num">-0.64</td><td class="num">+0.18</td><td class="num">10.1</td><td class="num">-0.2</td><td class="num">6.94%</td><td class="num">+0.14</td><td>满足率</td></tr>
+                <tr class="risk-row" data-status-row="severe"><td>水饺<template class="child-exceptions"><table><thead><tr><th>基地</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="severe"><td>猪肉水饺组</td><td>订单满足率</td><td>86.94%</td><td>≥ 95.00%</td><td>严重</td></tr></tbody></table></template></td><td class="num bad">88.73%</td><td class="num bad">-2.86</td><td class="num bad">-3.42</td><td class="num bad">13.8</td><td class="num bad">+1.9</td><td class="num">7.32%</td><td class="num">+0.21</td><td>满足率、可发货天数</td></tr>
+                <tr class="warning-row" data-status-row="warning"><td>汤圆<template class="child-exceptions"><table><thead><tr><th>基地</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="warning"><td>芝麻汤圆组</td><td>订单满足率</td><td>93.73%</td><td>≥ 95.00%</td><td>预警</td></tr></tbody></table></template></td><td class="num">94.28%</td><td class="num">-0.64</td><td class="num">+0.18</td><td class="num">10.1</td><td class="num">-0.2</td><td class="num">6.94%</td><td class="num">+0.14</td><td>满足率</td></tr>
                 <tr><td>火锅料</td><td class="num good">95.82%</td><td class="num">+0.36</td><td class="num">+0.51</td><td class="num">11.4</td><td class="num">-0.7</td><td class="num">6.72%</td><td class="num">-0.28</td><td>—</td></tr>
-                <tr class="risk-row" data-status-row="severe"><td>预制食材</td><td class="num bad">90.16%</td><td class="num bad">-1.74</td><td class="num">-0.83</td><td class="num bad">14.6</td><td class="num bad">+2.2</td><td class="num bad">9.48%</td><td class="num bad">+1.16</td><td>满足率、库存、货龄</td></tr>
-                <tr class="warning-row" data-status-row="warning"><td>休闲</td><td class="num">94.76%</td><td class="num">-0.41</td><td class="num">+0.09</td><td class="num">12.2</td><td class="num">+0.4</td><td class="num bad">10.21%</td><td class="num bad">+0.88</td><td>满足率、货龄</td></tr>
+                <tr class="risk-row" data-status-row="severe"><td>预制食材<template class="child-exceptions"><table><thead><tr><th>基地</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="severe"><td>调理肉制品组</td><td>可发货天数</td><td>16.2天</td><td>≤ 12.0天</td><td>严重</td></tr></tbody></table></template></td><td class="num bad">90.16%</td><td class="num bad">-1.74</td><td class="num">-0.83</td><td class="num bad">14.6</td><td class="num bad">+2.2</td><td class="num bad">9.48%</td><td class="num bad">+1.16</td><td>满足率、库存、货龄</td></tr>
+                <tr class="warning-row" data-status-row="warning"><td>休闲<template class="child-exceptions"><table><thead><tr><th>基地</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="warning"><td>休闲点心组</td><td>60天+货龄占比</td><td>11.23%</td><td>≤ 7.00%</td><td>预警</td></tr></tbody></table></template></td><td class="num">94.76%</td><td class="num">-0.41</td><td class="num">+0.09</td><td class="num">12.2</td><td class="num">+0.4</td><td class="num bad">10.21%</td><td class="num bad">+0.88</td><td>满足率、货龄</td></tr>
               </tbody>
             </table>
           </div>
@@ -518,11 +567,11 @@
               <thead><tr><th>品类</th><th class="num">满足率本周</th><th class="num">周环比</th><th class="num">周同比</th><th class="num">可发货天数</th><th class="num">周环比</th><th class="num">60天+占比</th><th class="num">周环比</th></tr></thead>
               <tbody>
                 <tr><td>面点</td><td class="num good">96.71%</td><td class="num">+0.38</td><td class="num">+0.71</td><td class="num">8.9</td><td class="num">-0.4</td><td class="num">5.52%</td><td class="num">-0.21</td></tr>
-                <tr class="risk-row" data-status-row="severe"><td>水饺</td><td class="num bad">87.94%</td><td class="num bad">-3.12</td><td class="num bad">-3.88</td><td class="num bad">14.4</td><td class="num bad">+1.5</td><td class="num">7.48%</td><td class="num">+0.18</td></tr>
-                <tr class="warning-row" data-status-row="warning"><td>汤圆</td><td class="num">93.82%</td><td class="num">-0.91</td><td class="num">+0.06</td><td class="num">9.8</td><td class="num">-0.3</td><td class="num">6.88%</td><td class="num">+0.09</td></tr>
+                <tr class="risk-row" data-status-row="severe"><td>水饺<template class="child-exceptions"><table><thead><tr><th>基地</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="severe"><td>猪肉水饺组</td><td>订单满足率</td><td>85.29%</td><td>≥ 95.00%</td><td>严重</td></tr></tbody></table></template></td><td class="num bad">87.94%</td><td class="num bad">-3.12</td><td class="num bad">-3.88</td><td class="num bad">14.4</td><td class="num bad">+1.5</td><td class="num">7.48%</td><td class="num">+0.18</td></tr>
+                <tr class="warning-row" data-status-row="warning"><td>汤圆<template class="child-exceptions"><table><thead><tr><th>基地</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="warning"><td>芝麻汤圆组</td><td>订单满足率</td><td>92.95%</td><td>≥ 95.00%</td><td>预警</td></tr></tbody></table></template></td><td class="num">93.82%</td><td class="num">-0.91</td><td class="num">+0.06</td><td class="num">9.8</td><td class="num">-0.3</td><td class="num">6.88%</td><td class="num">+0.09</td></tr>
                 <tr><td>火锅料</td><td class="num good">96.08%</td><td class="num">+0.29</td><td class="num">+0.48</td><td class="num">10.9</td><td class="num">-0.6</td><td class="num">6.59%</td><td class="num">-0.22</td></tr>
-                <tr class="risk-row" data-status-row="severe"><td>预制食材</td><td class="num bad">89.43%</td><td class="num bad">-2.06</td><td class="num">-1.14</td><td class="num bad">15.1</td><td class="num bad">+1.7</td><td class="num bad">9.76%</td><td class="num bad">+0.64</td></tr>
-                <tr class="warning-row" data-status-row="warning"><td>休闲</td><td class="num">94.21%</td><td class="num">-0.72</td><td class="num">-0.15</td><td class="num">12.5</td><td class="num">+0.3</td><td class="num bad">10.44%</td><td class="num bad">+0.46</td></tr>
+                <tr class="risk-row" data-status-row="severe"><td>预制食材<template class="child-exceptions"><table><thead><tr><th>基地</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="severe"><td>调理肉制品组</td><td>可发货天数</td><td>16.8天</td><td>≤ 12.0天</td><td>严重</td></tr></tbody></table></template></td><td class="num bad">89.43%</td><td class="num bad">-2.06</td><td class="num">-1.14</td><td class="num bad">15.1</td><td class="num bad">+1.7</td><td class="num bad">9.76%</td><td class="num bad">+0.64</td></tr>
+                <tr class="warning-row" data-status-row="warning"><td>休闲<template class="child-exceptions"><table><thead><tr><th>基地</th><th>指标</th><th>实际值</th><th>目标</th><th>风险状态</th></tr></thead><tbody><tr data-status="warning"><td>休闲点心组</td><td>60天+货龄占比</td><td>11.84%</td><td>≤ 7.00%</td><td>预警</td></tr></tbody></table></template></td><td class="num">94.21%</td><td class="num">-0.72</td><td class="num">-0.15</td><td class="num">12.5</td><td class="num">+0.3</td><td class="num bad">10.44%</td><td class="num bad">+0.46</td></tr>
               </tbody>
             </table>
           </div>
@@ -545,12 +594,12 @@
         <section class="section" id="region">
           <div class="section-head">
             <div><div class="section-kicker">SECTION 05</div><h2>五、大区、省区维度达成分析</h2></div>
-            <div class="section-desc">按大区和省区展示四项订单指标。</div>
+            <div class="section-desc">作废率、改单率下钻到销售组，订单满足率、准交率下钻到基地。</div>
           </div>
           <h3 id="region-month">5.1 大区、省区月累计达成</h3>
-          <div class="table-wrap region-table"><table><thead><tr><th>大区</th><th>省区</th><th>订单满足率</th><th>准交率</th><th>作废率</th><th>改单率</th></tr></thead><tbody></tbody></table></div>
+          <div class="table-wrap region-table"><table><thead><tr><th>大区</th><th>省区</th><th>订单满足率</th><th>准交率</th><th>作废率</th><th>改单率</th><th>局部异常</th></tr></thead><tbody></tbody></table></div>
           <h3 id="region-week">5.2 大区、省区本周达成</h3>
-          <div class="table-wrap region-table"><table><thead><tr><th>大区</th><th>省区</th><th>订单满足率</th><th>准交率</th><th>作废率</th><th>改单率</th></tr></thead><tbody></tbody></table></div>
+          <div class="table-wrap region-table"><table><thead><tr><th>大区</th><th>省区</th><th>订单满足率</th><th>准交率</th><th>作废率</th><th>改单率</th><th>局部异常</th></tr></thead><tbody></tbody></table></div>
         </section>
         <section class="section" id="actions">
           <div class="section-head">
@@ -596,6 +645,132 @@
 
   <script>
 
+    const drillLimit = 5;
+    const drillCount = total => total > drillLimit ? 'TOP ' + drillLimit + ' / 共' + total + '条' : total + '条';
+    function decorateState(row) {
+      const state = row.cells[row.cells.length - 1];
+      const badge = document.createElement('span');
+      badge.className = 'status ' + row.dataset.status;
+      badge.textContent = state.textContent;
+      state.replaceChildren(badge);
+    }
+    let drillIndex = 0;
+    function attachDrills(root) {
+    for (const source of root.querySelectorAll('template.child-exceptions')) {
+      const rows = [...source.content.querySelectorAll('tbody tr')].filter(row =>
+        ['warning', 'severe'].includes(row.dataset.status));
+      if (!rows.length) continue;
+      const parent = source.closest('tr');
+      const detailRow = document.createElement('tr');
+      detailRow.className = 'drill-row';
+      detailRow.hidden = true;
+      const cell = detailRow.insertCell();
+      cell.colSpan = parent.cells.length;
+      const panel = document.createElement('div');
+      panel.className = 'drill-panel';
+      panel.id = 'drill-' + (++drillIndex);
+      const table = source.content.querySelector('table').cloneNode(true);
+      table.tBodies[0].replaceChildren(...rows.slice(0, drillLimit).map(row => row.cloneNode(true)));
+      for (const row of table.tBodies[0].rows) decorateState(row);
+      const stockColumn = [...table.tHead.rows[0].cells].findIndex(cell => cell.textContent === '库存数量');
+      if (stockColumn >= 0 && !table.querySelector('.stock-quantity')) {
+        for (const row of table.rows) row.deleteCell(stockColumn);
+      }
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'drill-toggle';
+      const heading = table.tHead.rows[0].cells[0].textContent + '异常';
+      toggle.textContent = heading + ' · ' + drillCount(Number(table.dataset.total) || rows.length);
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.setAttribute('aria-controls', panel.id);
+      toggle.addEventListener('click', () => {
+        detailRow.hidden = !detailRow.hidden;
+        toggle.setAttribute('aria-expanded', String(!detailRow.hidden));
+      });
+      panel.append(table);
+      cell.append(panel);
+      parent.after(detailRow);
+      source.after(toggle);
+    }
+    }
+    attachDrills(document);
+    const focusPanel = document.getElementById('metric-focus');
+    for (const link of document.querySelectorAll('.local-risk a')) link.addEventListener('click', event => {
+      if (!focusPanel) return;
+      event.preventDefault();
+      const metric = link.closest('.kpi').querySelector('.kpi-name').textContent;
+      const period = link.hash.split('-').pop();
+      const bar = document.createElement('div');
+      bar.className = 'focus-bar';
+      const heading = document.createElement('strong');
+      heading.textContent = metric + ' · ' + link.textContent;
+      bar.append(heading);
+      const panel = document.createElement('div');
+      const tabs = [];
+      for (const [id, label] of [['base', '基地'], ['director', '应责总监'], ['category', '品类'], ['region', '大区 / 省区']]) {
+        const top = document.getElementById(id + '-' + period)?.nextElementSibling;
+        const entries = [];
+        let total = 0;
+        for (const row of top?.querySelectorAll(':scope > table > tbody > tr:not(.drill-row)') || []) {
+          if (row.classList.contains('region-total')) continue;
+          const source = row.querySelector('template.child-exceptions')?.content;
+          const main = source?.querySelector('table');
+          if (!main) continue;
+          const parent = row.cells[0].firstChild.textContent.trim() + (id === 'director' || id === 'region' ? ' / ' + row.cells[1].textContent.trim() : '');
+          const extra = source.querySelector('template.metric-candidates')?.content.querySelector('table');
+          const counts = main.dataset.counts && JSON.parse(main.dataset.counts);
+          if (counts) total += counts[metric] || 0;
+          for (const table of [main, extra]) {
+            if (!table) continue;
+            for (const item of table.tBodies[0].rows) if (item.dataset.metric === metric) {
+              entries.push({ parent, item });
+              if (!counts) total++;
+            }
+          }
+        }
+        if (!entries.length) continue;
+        entries.sort((a,b) => Number(a.item.dataset.priority) - Number(b.item.dataset.priority));
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.textContent = label + ' · ' + drillCount(total);
+        tab.addEventListener('click', () => {
+          for (const button of tabs) button.setAttribute('aria-pressed', String(tab === button));
+          const table = document.createElement('table');
+          const head = table.createTHead().insertRow();
+          const tbody = table.createTBody();
+          const stock = entries.slice(0, drillLimit).some(entry => entry.item.querySelector('.stock-quantity'));
+          for (const title of [label, ...[...entries[0].item.closest('table').tHead.rows[0].cells].map(c => c.textContent)]) {
+            if (title === '库存数量' && !stock) continue;
+            const cell = document.createElement('th');
+            cell.textContent = title;
+            head.append(cell);
+          }
+          for (const {parent, item} of entries.slice(0, drillLimit)) {
+            const copy = item.cloneNode(true);
+            decorateState(copy);
+            const columns = [...item.closest('table').tHead.rows[0].cells].map(c => c.textContent);
+            if (!stock && columns.includes('库存数量')) copy.deleteCell(columns.indexOf('库存数量'));
+            copy.insertCell(0).textContent = parent;
+            tbody.append(copy);
+          }
+          panel.className = 'drill-panel';
+          panel.replaceChildren(table);
+          panel.scrollTop = 0;
+        });
+        tabs.push(tab);
+        bar.append(tab);
+      }
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.textContent = '收起明细';
+      close.addEventListener('click', () => { focusPanel.hidden = true; link.focus(); });
+      bar.append(close);
+      focusPanel.replaceChildren(bar, panel);
+      focusPanel.hidden = false;
+      tabs[0]?.click();
+      focusPanel.scrollIntoView({ block: 'start' });
+    });
+
     const filters = [...document.querySelectorAll('.filter')];
     const kpis = [...document.querySelectorAll('.kpi')];
     filters.forEach(button => button.addEventListener('click', () => {
@@ -604,7 +779,8 @@
       const mode = button.dataset.filter;
       kpis.forEach(card => {
         const status = card.dataset.status;
-        const visible = mode === 'all' || status === mode || (mode === 'risk' && status !== 'healthy');
+        const visible = mode === 'all' || status === mode || (mode === 'risk' && (status !== 'healthy' || card.querySelector('.local-risk a')));
+        if (focusPanel) focusPanel.hidden = true;
         card.classList.toggle('hidden-by-filter', !visible);
       });
     }));
@@ -615,7 +791,8 @@
       riskOnly = !riskOnly;
       riskButton.textContent = riskOnly ? '显示全部对象' : '仅看风险';
       document.querySelectorAll(':is(#base, #director, #category, #region) .table-wrap > table > tbody > tr').forEach(row => {
-        const hasRisk = row.dataset.branchRisk || ['warning', 'severe'].includes(row.dataset.statusRow);
+        if (row.classList.contains('drill-row')) return;
+        const hasRisk = row.dataset.branchRisk || ['warning', 'severe'].includes(row.dataset.statusRow) || row.querySelector('.drill-toggle');
         row.classList.toggle('hidden-by-filter', riskOnly && !hasRisk);
       });
     });

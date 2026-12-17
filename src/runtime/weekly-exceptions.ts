@@ -15,12 +15,12 @@ export function weeklyExceptionsTool(host: Context) {
   return defineTool({
     name: 'plan_weekly_exceptions',
     description:
-      '计划管理周报。report 自动取数和核验，默认上海上周。返回 analysis 后基于 facts 判断并调用 deliver 自动交付。progress 时向用户简报当前阶段并立即按 next 续查。already_running 提示原任务仍在进行。遇 resumeAfterTurn 必须停止本轮。detail 查单项。',
+      '计划管理周报。report 单批次取数、单层下钻和核验，默认上海上周，本周传 weeksAgo=0。返回 analysis 后基于 facts 判断并调用 deliver 自动交付。progress 时向用户简报当前阶段并立即按 next 续查。already_running 提示原任务仍在进行。遇 resumeAfterTurn 必须停止本轮。detail 查单项。',
     timeoutMs: 3900000,
     parameters: {
       action: { type: 'string', enum: ['report', 'resume', 'deliver', 'detail'], description: '整份周报从 report 开始，单项用 detail' },
       resumeId: { type: 'string', description: '续查或交付时使用该会话返回的编号' },
-      weeksAgo: { type: 'number', description: '上周为 1，上上周为 2，与显式日期二选一' },
+      weeksAgo: { type: 'number', description: '本周截至昨天为 0，上周为 1，上上周为 2，与显式日期二选一' },
       analysisJson: {
         type: 'string',
         description: 'deliver 传 JSON 数组，一至六条 {id,judgment,action,verify,mechanism}。id 取 facts，文字只写判断、建议、验证依据和长期机制，禁写数值或进度。'
