@@ -25,12 +25,13 @@ const object = x => x && typeof x === 'object' && !Array.isArray(x)
 function request({ start, end, weeksAgo, rulesJson }, now = Date.now()) {
   if (start === undefined && end === undefined) {
     const offset = weeksAgo ?? 1
-    if (!Number.isSafeInteger(offset) || offset < 1 || offset > 5200) throw Error('weeksAgo 应为正整数周')
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 5200) throw Error('weeksAgo 应为非负整数周')
     const today = new Date(now + 8 * 3600000)
     const date = n => new Date(today.getTime() - n * 86400000).toISOString().slice(0, 10)
     const days = (today.getUTCDay() + 6) % 7 + 7 * offset
     start = date(days)
-    end = date(days - 6)
+    if (days === 0) throw Error('本周尚无已结束业务日，请指定已完成的日期区间')
+    end = date(offset === 0 ? 1 : days - 6)
   } else if (weeksAgo !== undefined) throw Error('不能同时指定日期与相对周次')
   windows(start, end)
   const rules = structuredClone(defaults)
@@ -49,7 +50,7 @@ function request({ start, end, weeksAgo, rulesJson }, now = Date.now()) {
   return { start, end, rules }
 }
 
-function audit({ records, ranges }) {
+function audit({ records, ranges, cutoff }) {
   if (records.length !== models.size || new Set(records.map(r => r.metric)).size !== models.size) throw Error('周报指标重复或遗漏')
   const generations = new Set()
   const coverage = []
@@ -78,12 +79,22 @@ function audit({ records, ranges }) {
     if (!record.coverage?.week?.generation || !record.coverage?.month?.generation) notes.push('当期加工批次未完全核实')
     if (partial) notes.push('本周可判定样本 ' + sample.known + ' / ' + sample.total)
     if (missing.length) notes.push('无有效记录 ' + missing.join('、'))
+    const incomplete = [], exceptions = {}
+    for (const scope of scopes.filter(s => !['全国','大区'].includes(s))) {
+      for (const name of ['week','month']) {
+        const detail = record.details?.find(d => d.name === name && d.scope === scope)
+        if (detail?.status !== 'complete') incomplete.push(scope + '/' + name)
+        if (name === 'week' && detail) exceptions[scope] = detail.exceptions.length
+      }
+    }
+    if (incomplete.length) notes.push('下钻覆盖受限 ' + incomplete.join('、'))
     record.gaps = [...new Set(notes)]
-    coverage.push({ metric, missing, notes: record.gaps.length, sample: partial ? [sample.known, sample.total] : undefined })
+    coverage.push({ metric, missing, incomplete, exceptions, snapshot: record.coverage?.week?.snapshot,
+      notes: record.gaps.length, sample: partial ? [sample.known, sample.total] : undefined })
   }
   if (generations.size > 1) throw Error('跨指标数据批次不一致，已阻止合并交付')
   if (!valid) throw Error('全部当期窗口均无有效数据，未生成空报告')
-  return { generation: [...generations][0], limited: coverage.some(c => c.notes > 0), coverage }
+  return { generation: [...generations][0], cutoff, limited: coverage.some(c => c.notes > 0), coverage }
 }
 
 function evidence({ records, rules }) {
@@ -111,6 +122,13 @@ function evidence({ records, rules }) {
           month: format(metric, series.month?.[key]), ...record.stock?.[scope]?.week?.[key] })
       }
       facts.push(...candidates.sort(bySeverity).slice(0, scope === '基地' ? 2 : 1).map(f => ({ ...f, metric })))
+    }
+    for (const d of record.details || []) {
+      if (d.name !== 'week' || d.scope === '品类' || !d.exceptions.length) continue
+      const x = d.exceptions[0]
+      const { status, target, reference, value, inventory, agedInventory } = x
+      const object = [x.region, x.base, x.parent, x.child].filter(Boolean).join(' / ')
+      facts.push({ metric, scope: d.scope + '下钻', object, status, target, reference, value, inventory, agedInventory, limited: d.status !== 'complete' })
     }
   }
   return facts.map(({ threshold, value, ...f }, i) => ({ id: 'E' + (i + 1), ...f, week: format(f.metric, value) }))
@@ -143,7 +161,7 @@ function validateAnalysis(text, facts) {
     }
     if (fact.scope?.startsWith('大区省区') && /基地|应责总监|所属品类|下钻品类|库存归属/.test(item.judgment))
       throw Error(item.id + ' 区域证据不能推断所属基地、品类、总监或库存归属，仅分析本区域数据')
-    if (['基地','应责总监','品类'].includes(fact.scope) && /大区|省区|销售组/.test(item.judgment))
+    if (['基地','应责总监','品类'].includes(fact.scope?.replace(/下钻$/, '')) && /大区|省区|销售组/.test(item.judgment))
       throw Error(item.id + ' 不得将销售区域视作基地、总监或品类的下级，请针对本项证据分析')
     if (fact.reference && /超标|未达标|不达标|考核未达|违反考核/.test(item.judgment))
       throw Error(item.id + ' 只有参考筛查线，不能写成正式超标或考核结论，请描述相对筛查线的偏差')
@@ -171,7 +189,7 @@ async function deliver(state, { directory, input, save, present, signal, templat
   }
   signal.throwIfAborted()
   await present(path)
-  return { status: 'delivered', path, generation: brief.generation, week: brief.week, limited: brief.limited || Object.values(artifact.counts).some(c => c.valid < c.total), counts: artifact.counts, coverage: brief.coverage, stats: brief.stats, totals: brief.totals }
+  return { status: 'delivered', path, generation: brief.generation, cutoff: brief.cutoff, week: brief.week, limited: brief.limited || Object.values(artifact.counts).some(c => c.valid < c.total), counts: artifact.counts, coverage: brief.coverage, stats: brief.stats, totals: brief.totals }
 }
 
 function createWorkflow() {

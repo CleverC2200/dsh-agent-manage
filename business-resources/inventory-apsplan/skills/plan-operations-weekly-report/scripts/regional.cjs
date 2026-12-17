@@ -71,7 +71,8 @@ async function collectRegional(args, call, signal = new AbortController().signal
     return gateway(method, params)
   }
   const model = models.get(metric)
-  const leaf = sales(metric) ? '销售组' : '物料组'
+  const bySalesGroup = args.salesOnly || sales(metric)
+  const leaf = bySalesGroup ? '销售组' : '物料组'
   const result = { metric, scope: '大区省区', leaf, status: 'complete', examined: 0, exceptions: [], gaps: [] }
   const gap = reason => {
     result.status = 'incomplete'
@@ -93,31 +94,36 @@ async function collectRegional(args, call, signal = new AbortController().signal
     const fetch = (dims, measures = amounts, extra = []) => fetchRows(call, signal, model, dims, measures, [start, end], fields, 4000, {
       name: 'regional_groups', filters: filters.concat(extra), gap
     })
-    const direct = sales(metric) ? 'sales_group_name' : 'material_group_name'
+    const direct = bySalesGroup ? 'sales_group_name' : 'material_group_name'
     if (has(direct)) {
-      for (const [region, province, name, value] of await fetch([...org, direct], ['value_final'])) accept(text(region), text(province), '', text(name), numeric(value))
+      const coded = bySalesGroup && has('sales_group_code')
+      const dims = coded ? [...org, direct, 'sales_group_code'] : [...org, direct]
+      for (const [region, province, name, fourth, fifth] of await fetch(dims, ['value_final']))
+        accept(text(region), text(province), coded ? text(fourth) : '', text(name), numeric(coded ? fifth : fourth))
     } else {
       const ontime = metric === '准交率'
+      if (bySalesGroup && ontime) throw Error('未发布销售组执行单去重值，不能累加客户准交率')
+      if (bySalesGroup && !has('customer_code')) throw Error('销售组及客户编码未发布')
       if (!ontime && meta?.meta?.reconciliation?.contract?.grouping?.additive !== true) throw Error('指标未确认分子分母可加总')
       const provinces = new Map()
-      if (!sales(metric)) {
+      if (!bySalesGroup) {
         const paths = args.provinces ? Object.keys(args.provinces).map(v => JSON.parse(v)) : await fetch(org, ['value_final'])
         for (const [region, province] of paths) {
           const r = text(region), p = text(province)
           provinces.set(p, provinces.has(p) && provinces.get(p) !== r ? null : r)
         }
       }
-      const rows = await fetch(sales(metric) ? [...org, 'customer_code'] : ['base_name', 'province_name', 'sku_code'])
+      const rows = await fetch(bySalesGroup ? [...org, 'customer_code'] : ['base_name', 'province_name', 'sku_code'])
       const verifiedRows = ontime && result.status === 'complete'
-      const index = sales(metric)
+      const index = bySalesGroup
         ? await dealerIndex(call, signal, rows.map(r => r[2]), cache)
         : await (cache.mapping ??= loadMapping(call, signal))
       const buckets = new Map()
       let unmapped = 0
       for (const [first, area, rawCode, rawN, rawD, rawRate] of rows) {
         const province = text(area), id = text(rawCode)
-        const region = sales(metric) ? text(first) : provinces.get(province)
-        const entry = index.get(sales(metric) ? key(region, province, id) : id)
+        const region = bySalesGroup ? text(first) : provinces.get(province)
+        const entry = index.get(bySalesGroup ? key(region, province, id) : id)
         if (!valid(region) || !valid(province) || !valid(id) || !entry) {
           unmapped++
           continue

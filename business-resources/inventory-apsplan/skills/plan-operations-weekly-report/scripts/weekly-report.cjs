@@ -1,6 +1,6 @@
 'use strict'
 
-const { models, validDate, numeric, checkRule, quantities, isStock, screeningPolicy } = require('./query-exceptions.cjs')
+const { models, validDate, numeric, checkRule, quantities, isStock, screeningPolicy, queryExceptions, bySeverity } = require('./query-exceptions.cjs')
 const { renderReport } = require('./weekly-html.cjs')
 const { regionalMetrics } = require('./regional.cjs')
 
@@ -39,12 +39,17 @@ function periods(metric, scope) {
 
 function failure(error) {
   const message = String(error?.code || error?.message || error)
+  if (/GEA_NETWORK_FAILED|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENETUNREACH|fetch failed/i.test(message)) return 'GEA_NETWORK_FAILED'
   return message.match(/(?:CUBE|GEA|MCP|AI_GATEWAY)_[A-Z_0-9]+/)?.[0] || (message.includes('timeout') ? '查询超时' : '查询失败或响应格式异常')
 }
 
-async function collect(metric, ranges, call, signal, pending, cache) {
+function transient(code) {
+  return ['GEA_MCP_RATE_LIMITED','GEA_MCP_HTTP_429','CUBE_UNAVAILABLE','GEA_NETWORK_TIMEOUT','GEA_NETWORK_FAILED','查询超时'].includes(code) || /^GEA_MCP_HTTP_5/.test(code)
+}
+
+async function collect(metric, ranges, policy, call, signal, pending, cache) {
   const model = models.get(metric)
-  const result = { metric, values: {}, gaps: [], fetched: 0 }
+  const result = { metric, values: {}, details: [], gaps: [], fetched: 0 }
   const gap = (scope, message) => result.gaps.push(scope + ' · ' + message)
   const parse = raw => (typeof raw === 'string' ? JSON.parse(raw) : raw)
   let inspection
@@ -229,7 +234,31 @@ async function collect(metric, ranges, call, signal, pending, cache) {
     const previous = jobs.filter(job => !now.includes(job) && !unavailable.has(job.name.endsWith('Month') ? 'month' : 'week'))
     for (const job of previous) (scope === '全国' ? national : history).push(() => fetchWindow(scope, job))
   }
-  pending.push({ result, national, main, history })
+  const cross = [], regional = []
+  const { week, month } = result.coverage || {}
+  const shared = isStock(metric) && week?.snapshot && week.snapshot === month?.snapshot &&
+    week.generation && week.generation === month.generation && !unavailable.size && supports('expected_generation')
+  for (const name of ['week','month']) {
+    if (name === 'month' && shared) continue
+    for (const scope of ['基地','应责总监',...(regionalMetrics.includes(metric) ? ['大区省区'] : [])]) {
+      const queue = scope === '大区省区' ? regional : cross
+      queue.push(async () => {
+        const [start, end] = ranges[name]
+        const generation = result.coverage?.[name]?.generation || cache.generation
+        const batch = await queryExceptions({ metric, scope, start, end, policy, generation, cache, binding, salesOnly: true },
+          (method, params) => method === 'inspect_cube_model' && params.model === model ? inspection : call(method, params), signal)
+        if (cache.expired()) return
+        for (const issue of batch.gaps) gap(scope + ' ' + (shared ? '月周同快照' : name) + ' 下钻', issue.startsWith('取数失败') ? failure(issue) : issue)
+        for (const period of shared ? ['week','month'] : [name]) {
+          const detail = { scope, name: period, status: batch.status, examined: batch.examined, exceptions: batch.exceptions }
+          result.details.push(detail)
+          if (scope === '基地') result.details.push({ ...detail, scope: '品类',
+            exceptions: batch.exceptions.map(({ parent, child, ...rest }) => ({ ...rest, parent: child, child: parent })).sort(bySeverity) })
+        }
+      })
+    }
+  }
+  pending.push({ result, national, main, cross, regional, history })
   return result
 }
 
@@ -253,8 +282,8 @@ async function runWeekly({ start, end, rules }, call, save, signal, template, no
       return checkpoint ? await checkpoint.query(call, method, params) : await call(method, params)
     } catch (error) {
       const code = failure(error)
-      const blocked = checkpoint?.managed && ['CUBE_QUERY_REJECTED', 'GEA_MCP_RATE_LIMITED', 'GEA_MCP_HTTP_429'].includes(code)
-      const terminal = ['GEA_TURN_STOPPED', 'CUBE_UNAVAILABLE', 'GEA_NETWORK_TIMEOUT', 'GEA_MCP_RESPONSE_TOO_LARGE', 'AI_GATEWAY_MCP_RESULT_TOO_LARGE', 'GEA_WEEKLY_CACHE_LIMIT'].includes(code) || /^GEA_MCP_HTTP_5/.test(code)
+      const blocked = checkpoint?.managed && code === 'CUBE_QUERY_REJECTED'
+      const terminal = (checkpoint?.managed && !blocked) || ['GEA_TURN_STOPPED', 'CUBE_UNAVAILABLE', 'GEA_NETWORK_TIMEOUT', 'GEA_NETWORK_FAILED', 'GEA_MCP_RESPONSE_TOO_LARGE', 'AI_GATEWAY_MCP_RESULT_TOO_LARGE', 'GEA_WEEKLY_CACHE_LIMIT'].includes(code) || /^GEA_MCP_HTTP_5/.test(code)
       if ((terminal || blocked) && (!stopped || stopped === budget || (terminal && stopped === 'CUBE_QUERY_REJECTED'))) {
         stopped = code
         failedQuery = undefined
@@ -269,16 +298,16 @@ async function runWeekly({ start, end, rules }, call, save, signal, template, no
     }
   }
   const saveRecord = record => save(models.get(record.metric) + '.json', JSON.stringify({ ranges, record }))
-  const cache = { managed: checkpoint?.managed, width: checkpoint?.width || 1 }
+  const cache = { managed: checkpoint?.managed, width: checkpoint?.width || 1, expired: () => Boolean(stopped) }
   for (const metric of models.keys()) {
     signal.throwIfAborted()
     if (checkpoint?.managed && !stopped) checkpoint.metric = metric
-    const record = await collect(metric, ranges, request, signal, pending, cache)
+    const record = await collect(metric, ranges, rules[metric], request, signal, pending, cache)
     records.push(record)
   }
   if (!checkpoint?.managed) await save('current.json', JSON.stringify({ ranges, records }))
   const filename = '计划管理周报-' + start + '至' + end + '.html'
-  const stages = { national: '全国比较期', main: '当期维度', history: '维度比较期' }
+  const stages = { main: '当期维度', cross: '品类交叉明细', regional: '销售组明细', national: '全国比较期', history: '维度比较期' }
   for (const phase of Object.keys(stages)) {
     if (checkpoint?.managed && !stopped) checkpoint.stage = stages[phase]
     for (const task of pending) {
@@ -290,7 +319,7 @@ async function runWeekly({ start, end, rules }, call, save, signal, template, no
           stopped = budget
           break
         }
-        const parallel = phase !== 'main' || !isStock(task.result.metric)
+        const parallel = phase !== 'regional' && (phase !== 'main' || !isStock(task.result.metric))
         const group = jobs.splice(0, parallel ? cache.width : 1)
         const results = await Promise.allSettled(group.map(job => job()))
         for (const result of results) if (result.status === 'rejected') throw result.reason
@@ -309,8 +338,18 @@ async function runWeekly({ start, end, rules }, call, save, signal, template, no
     } catch (error) {
       signal.throwIfAborted()
       failedQuery.checkFailed = failure(error)
-      if (['GEA_TURN_STOPPED', 'CUBE_UNAVAILABLE', 'GEA_NETWORK_TIMEOUT', 'GEA_MCP_RATE_LIMITED', 'GEA_MCP_HTTP_429'].includes(failedQuery.checkFailed) || /^GEA_MCP_HTTP_5/.test(failedQuery.checkFailed)) stopped = failedQuery.checkFailed
+      if (failedQuery.checkFailed === 'GEA_TURN_STOPPED' || transient(failedQuery.checkFailed)) stopped = failedQuery.checkFailed
     }
+  }
+  const cutoff = stopped === 'CUBE_QUERY_REJECTED' && failedQuery?.latestGeneration && !cache.mixed &&
+    ['品类交叉明细','销售组明细','全国比较期','维度比较期'].includes(failedQuery.stage) &&
+    records.every(r => ['week','month'].every(p => r.coverage?.[p]?.generation === cache.generation))
+  if (cutoff) {
+    for (const record of records) {
+      record.gaps = record.gaps.map(g => g.replaceAll('CUBE_QUERY_REJECTED', '原批次已切换，未查询完成'))
+      record.gaps.push('仅保留原批次已核实数据，后续查询已停止')
+    }
+    stopped = undefined
   }
   const blocked = stopped && stopped !== budget
   const tooLarge = ['GEA_WEEKLY_CACHE_LIMIT', 'GEA_MCP_RESPONSE_TOO_LARGE', 'AI_GATEWAY_MCP_RESULT_TOO_LARGE'].includes(stopped)
@@ -319,7 +358,7 @@ async function runWeekly({ start, end, rules }, call, save, signal, template, no
     record.gaps = [...new Set(record.gaps)]
     if (!checkpoint?.managed) await saveRecord(record)
   }
-  if (checkpoint?.managed) return { ranges, records, rules, filename, nextPhase, stopped, blocked, failedQuery }
+  if (checkpoint?.managed) return { ranges, records, rules, filename, nextPhase, stopped, blocked, failedQuery, cutoff: cutoff ? failedQuery.stage : undefined }
   const html = renderReport({ ranges, records, rules, template })
   await save(filename, nextPhase === undefined ? html : html.replace('<h1>', '<h1>阶段报告（尚待续查） · '))
   return {
@@ -407,9 +446,10 @@ function createBatchRunner(flow) {
           stats.slowestMs = Math.max(stats.slowestMs || 0, duration)
         }
         signal.throwIfAborted()
-        if (flow && method === 'query_business_data') {
+        if (flow) {
           const payload = typeof result === 'string' ? JSON.parse(result) : result
           if (payload?.code && !payload.datasets?.length) throw Error(String(payload.code))
+          if (method === 'query_business_data' && !Array.isArray(payload?.datasets)) throw Error('GEA_MCP_RESULT_INVALID')
         }
         if (verifyOnly) return result
         if (result !== undefined) {
@@ -442,15 +482,8 @@ function createBatchRunner(flow) {
             state.holdUntil = now() + 90000
             return { status: 'progress', ...progress(state), next }
           }
-          if (['GEA_MCP_RATE_LIMITED', 'GEA_MCP_HTTP_429', 'CUBE_UNAVAILABLE', 'GEA_NETWORK_TIMEOUT'].includes(result.stopped)) state.throttled = true
+          if (transient(result.stopped)) state.throttled = true
           const diagnostic = { reason: result.stopped, failedQuery: result.failedQuery, stats: state.stats }
-          if (result.failedQuery?.latestGeneration && !state.refreshed) {
-            state.replies.clear()
-            state.size = 0
-            state.refreshed = true
-            state.holdUntil = now() + 90000
-            return { status: 'paused', ...diagnostic, reason: 'GEA_WEEKLY_GENERATION_CHANGED', next }
-          }
           if (result.stopped === 'CUBE_QUERY_REJECTED' || result.stopped === 'GEA_WEEKLY_GENERATION_CHANGED' || nextPhase === undefined || (!blocked && state.replies.size === before)) {
             active.delete(session)
             return { status: 'stopped', ...diagnostic }
