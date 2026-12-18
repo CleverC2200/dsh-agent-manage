@@ -6,6 +6,7 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, edited]
+    branches-ignore: [review]
 
 permissions:
   contents: read
@@ -59,6 +60,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     defaults:
       run:
         working-directory: candidate/dsh-agent-manage
