@@ -11,6 +11,22 @@ const ratioKey = (row: MpsReportRatio) => JSON.stringify([row.kind, row.category
 const complete = (shares: MpsQuantity[]) =>
   shares.every(value => valid(value) && value <= 1 + 1e-8) && Math.abs(shares.reduce<number>((sum, value) => sum + (value ?? 0), 0) - 1) <= 1e-8
 
+export function historyRatioLookup(ratios: MpsReportRatio[]) {
+  const index = new Map<string, MpsQuantity>()
+  for (const ratio of ratios) {
+    const key = ratioKey(ratio)
+    index.set(key, !index.has(key) && valid(ratio.share) && ratio.share <= 1 ? ratio.share : null)
+  }
+  return ({ category, group, code, base }: MpsWorkflowRow) => {
+    const read = (ratio: MpsReportRatio) => index.get(ratioKey(ratio)) ?? null
+    const groupShare = read({ kind: 'group', category, group, share: null })
+    const skuShare = read({ kind: 'sku', category, group, code, share: null })
+    const baseShare = read({ kind: 'base', category, group, code, base, share: null })
+    const product = groupShare === null || skuShare === null || baseShare === null ? null : groupShare * skuShare * baseShare
+    return { groupShare, skuShare, baseShare, product }
+  }
+}
+
 export function splitSourceFallback(rows: MpsWorkflowRow[]) {
   const weights = new Map<MpsWorkflowRow, { share: number; groupShare: number; sources: string[] }>()
   type Layer = 'groupShare' | 'skuShare' | 'baseShare'
@@ -18,6 +34,13 @@ export function splitSourceFallback(rows: MpsWorkflowRow[]) {
     const report = branches.map(([row]) => row.reportLayers[layer])
     const history = branches.map(([row]) => row.historyLayers[layer])
     const reportComplete = complete(report)
+    if (branches[0]?.[0].rawHistoryLayers && history.every(valid)) {
+      const residual = 1 - history.reduce((sum, value) => sum + value, 0)
+      if (Math.abs(residual) > 1e-8 && Math.abs(residual) <= history.length * 5e-8 + 1e-12) {
+        const largest = history.reduce((best, value, i) => (value > history[best] ? i : best), 0)
+        history[largest] += residual
+      }
+    }
     const historyComplete = complete(history)
     const label = { groupShare: '物料组', skuShare: 'SKU', baseShare: '基地' }[layer]
     const source = reportComplete && historyComplete ? [] : [label + (reportComplete ? '仅用提报占比' : historyComplete ? '仅用历史占比' : '两侧占比均不可用，拆分为0')]

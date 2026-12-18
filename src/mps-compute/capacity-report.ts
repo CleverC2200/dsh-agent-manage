@@ -192,8 +192,7 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
   const allocatedDemand = localProducts.map(row => {
     const assigned = allocations.filter(allocation => allocation.month === row.month && allocation.demandBase === row.base && allocation.code === row.code)
     const quantity = assigned.reduce((total, allocation) => total + allocation.quantity, 0)
-    const scale = row.demand !== null && quantity > row.demand ? row.demand / quantity : 1
-    return { row, assigned, scale, unallocated: row.demand === null ? null : Math.max(0, row.demand - quantity) }
+    return { row, unallocated: row.demand === null ? null : Math.max(0, row.demand - quantity) }
   })
   const sourceSeries = (input.tunnelSeries ?? []).map(row => ({ ...row, resourceId: resourceAliases.get(row.resourceId) ?? row.resourceId }))
   const tunnelSeries = lines.flatMap(line => {
@@ -223,33 +222,6 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
       const days = line.days === null ? null : line.days / series.length
       const dailyPieces = line.dailyTons === 0 ? 0 : source.dailyPieces
       const capacityPieces = days !== null && dailyPieces !== null ? days * dailyPieces : null
-      const demandProducts = allocatedDemand.filter(
-        ({ row, assigned }) =>
-          row.month === line.month &&
-          !row.odm &&
-          source.codes.includes(row.code) &&
-          assigned.some(allocation => allocation.resourceUsage.some(usage => usage.resourceId === line.resourceId))
-      )
-      const demandPieces = demandProducts.reduce(
-        (total, { assigned, scale }) =>
-          total +
-          assigned.reduce(
-            (value, allocation) =>
-              value + allocation.quantity * scale * allocation.resourceUsage.filter(usage => usage.resourceId === line.resourceId).reduce((share, usage) => share + usage.share, 0),
-            0
-          ),
-        0
-      )
-      const demandTons = demandProducts.reduce(
-        (total, { assigned, scale }) =>
-          total +
-          assigned.reduce(
-            (value, allocation) =>
-              value + allocation.tons * scale * allocation.resourceUsage.filter(usage => usage.resourceId === line.resourceId).reduce((share, usage) => share + usage.share, 0),
-            0
-          ),
-        0
-      )
       return {
         month: line.month,
         base: line.base,
@@ -261,10 +233,7 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
         products: products.map(row => ({ base: row.base, code: row.code, name: row.name, category: row.category })),
         days,
         dailyPieces,
-        capacityPieces,
-        demandPieces,
-        demandTons,
-        balancePieces: capacityPieces === null ? null : capacityPieces - demandPieces
+        capacityPieces
       }
     })
   })
@@ -506,9 +475,10 @@ export function selectCapacityScope(
   const ids = new Set(selectedLines.map(row => row.resourceId))
   const entries = internal.flatMap(row => row.equipment.filter(item => ids.has(item.resourceId)).map(item => ({ row, ...item })))
   const knownMonth = monthly.some(row => !scope.base || row.base === scope.base) || entries.length > 0
-  const tunnelSeries = report.tunnelSeries.filter(row => row.month === scope.month && ids.has(row.resourceId) && (!scope.category || row.categories.includes(scope.category)))
+  const sourceSeries = report.tunnelSeries.filter(row => row.month === scope.month && ids.has(row.resourceId) && (!scope.category || row.categories.includes(scope.category)))
   const byLine = Map.groupBy(entries, item => item.resourceId)
-  const seriesByLine = Map.groupBy(tunnelSeries, row => row.resourceId)
+  const seriesByLine = Map.groupBy(sourceSeries, row => row.resourceId)
+
   const metrics = (items: typeof entries, physical?: { capacity: number | null; capacityPieces: number | null }) => {
     const measure = (key: 'demand' | 'demandTons', transfer?: boolean) => {
       const rows = transfer === undefined ? items : items.filter(item => item.transfer === transfer)
@@ -537,6 +507,42 @@ export function selectCapacityScope(
       load
     }
   }
+  const tunnelSeries = [...seriesByLine].flatMap(([resourceId, series]) => {
+    const matches = new Map<string, typeof series>()
+    for (const source of series)
+      for (const product of source.products) {
+        const sources = matches.get(product.code) ?? []
+        sources.push(source)
+        matches.set(product.code, sources)
+      }
+    let pending: (typeof series)[number] | undefined
+    const bySeries = new Map(series.map(source => [source, [] as typeof entries]))
+    for (const item of byLine.get(resourceId) ?? []) {
+      const sources = matches.get(item.row.code) ?? []
+      const target = sources.length === 1 ? sources[0] : sources.find(source => source.series === item.row.series)
+      if (target) bySeries.get(target)!.push(item)
+      else {
+        if (!pending) {
+          pending = { ...series[0], series: '系列待核对', products: [], dailyPieces: null, capacityPieces: null, days: null }
+          bySeries.set(pending, [])
+        }
+        bySeries.get(pending)!.push(item)
+      }
+    }
+    return [...bySeries].map(([source, items]) => {
+      const values = metrics(items)
+      const capacityPieces = scope.category ? values.capacityPieces : source.capacityPieces
+      const demandPieces = values.demandPieces.value
+      return {
+        ...source,
+        ...values,
+        capacityPieces,
+        demandPieces,
+        demandTons: values.demand.value,
+        balancePieces: capacityPieces === null || demandPieces === null ? null : capacityPieces - demandPieces
+      }
+    })
+  })
   const allocations = report.allocations.filter(row => row.month === scope.month && ids.has(row.resourceId))
   const lines = selectedLines.map(line => {
     const items = byLine.get(line.resourceId) ?? []
