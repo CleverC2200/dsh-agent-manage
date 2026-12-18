@@ -60,6 +60,12 @@ it('selects original APS profile with unique Manage analysis sources and refuses
     expect(agent.prompt).toBe(profile.persona)
     expect(agent.skills.map(skill => skill.name).sort()).toEqual([...skills].sort())
     expect(agent.skills.every(skill => skill.enabled)).toBe(true)
+    expect(agent.skills.find(skill => skill.name === 'plan-operations-daily-report')).toMatchObject({
+      kind: 'reference',
+      provider: 'business-resource',
+      path: join(root, 'skills', 'plan-operations-daily-report', 'SKILL.md'),
+      content: expect.stringContaining('plan_daily_report')
+    })
     expect((registered.at(-1)!.plugins[0].config as { prefix: string }).prefix).toContain(profile.persona)
 
     await resources.savePlugin({ id: agent.id, prompt: 'Personal instructions to preserve', skills: [] })
@@ -108,7 +114,7 @@ it('selects original APS profile with unique Manage analysis sources and refuses
   }
 })
 
-it('publishes the installed APS persona and three callable Skills to a real Core session', async () => {
+it('publishes the installed APS persona and four callable Skills to a real Core session', async () => {
   const { ctx, home } = await presetHarness()
   const requests = await completion(ctx)
   const root = join(home, 'installed-aps')
@@ -136,6 +142,9 @@ it('publishes the installed APS persona and three callable Skills to a real Core
     expect(JSON.stringify(result)).toContain(name)
   }
   for (const name of ['inventory-apsplan', 'sales-forecast-result-analysis', 'sales-ops-problem-analysis']) expect(visible).not.toContain(name)
-  await turn(ctx, agent, 'Describe the available analysis capabilities without querying data.')
-  expect(JSON.stringify(requests.at(-1)?.messages)).toContain('RTGO')
+  await turn(ctx, agent, '生成昨天的计划管理日报')
+  const messages = JSON.stringify(requests.at(-1)?.messages)
+  expect(messages).toContain('<available_skills>')
+  expect(messages.match(/<available_skills>.*?<\/available_skills>/)?.[0]).toContain('plan-operations-daily-report')
+  expect(messages).toContain('RTGO')
 }, 60000)
