@@ -2677,3 +2677,54 @@ test('仅有财年数量、产能、库存、零量及空量的池外产品均�
     ['OUT2']
   )
 })
+
+test('完整提报中缺行只影响本支，物料组、商品、基地三层的已核实占比均可继续拆分', () => {
+  for (const level of ['物料组', 'SKU', '基地']) {
+    const sample = planInput()
+    sample.historyRatios = []
+    const missing = { ...sample.products[0], base: '乙', code: level === '基地' ? 'A' : 'C', group: level === '物料组' ? '无提报组' : '包点' }
+    sample.products.push(missing)
+    sample.report.push({ month: sample.context.month, base: missing.base, code: missing.code, quantity: 0, missingAsZero: true })
+    const result = computeMpsWorkflow(sample)
+    const rows = result.rows.filter(row => row.month === sample.context.month)
+    assert.deepEqual(
+      rows.map(row => Math.round(row.demand)),
+      [80, 20, 0]
+    )
+    assert.equal(rows[2].reportShare, null)
+    assert.ok(rows[2].coefficientFallback.includes(level + '提报缺行，按已对平的有效提报拆分'))
+    assert.equal(result.categoryRows.find(row => row.category === '点心' && row.month === sample.context.month).unallocatedQuantity, 0)
+    assert.ok(result.rows.filter(row => row.code === 'A' && row.base === '甲').every(row => row.demand === 80))
+  }
+})
+
+test('完整历史优先于缺行提报，真实零可均分，空值和全缺仍不可当作已对平', () => {
+  const sample = planInput()
+  const run = () => computeMpsWorkflow(sample).rows.filter(row => row.month === sample.context.month)
+  const b = sample.report[1]
+  b.quantity = 0
+  b.missingAsZero = true
+  assert.deepEqual(
+    run().map(r => Math.round(r.demand)),
+    [80, 20]
+  )
+  b.missingAsZero = false
+  assert.deepEqual(
+    run().map(r => Math.round(r.demand)),
+    [90, 10]
+  )
+  sample.historyRatios = []
+  b.quantity = null
+  assert.deepEqual(
+    run().map(r => r.demand),
+    [0, 0]
+  )
+  b.quantity = 0
+  b.missingAsZero = true
+  sample.report[0].quantity = 0
+  sample.report[0].missingAsZero = true
+  assert.deepEqual(
+    run().map(r => r.demand),
+    [0, 0]
+  )
+})

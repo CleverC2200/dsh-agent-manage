@@ -27,13 +27,12 @@ export function historyRatioLookup(ratios: MpsReportRatio[]) {
   }
 }
 
-export function splitSourceFallback(rows: MpsWorkflowRow[]) {
+export function splitSourceFallback(rows: MpsWorkflowRow[], missingAsZero: (row: MpsWorkflowRow) => boolean) {
   const weights = new Map<MpsWorkflowRow, { share: number; groupShare: number; sources: string[] }>()
   type Layer = 'groupShare' | 'skuShare' | 'baseShare'
   const partition = (branches: MpsWorkflowRow[][], layer: Layer, reportParent: number, historyParent: number) => {
     const report = branches.map(([row]) => row.reportLayers[layer])
     const history = branches.map(([row]) => row.historyLayers[layer])
-    const reportComplete = complete(report)
     if (branches[0]?.[0].rawHistoryLayers && history.every(valid)) {
       const residual = 1 - history.reduce((sum, value) => sum + value, 0)
       if (Math.abs(residual) > 1e-8 && Math.abs(residual) <= history.length * 5e-8 + 1e-12) {
@@ -42,11 +41,18 @@ export function splitSourceFallback(rows: MpsWorkflowRow[]) {
       }
     }
     const historyComplete = complete(history)
+    const reportComplete = complete(report)
+    const verifiedReport = report.map((value, index) => (value === null && branches[index].every(row => row.reportQuantity === 0 && missingAsZero(row)) ? 0 : value))
+    const useKnownReport = !reportComplete && !historyComplete && complete(verifiedReport)
     const label = { groupShare: '物料组', skuShare: 'SKU', baseShare: '基地' }[layer]
-    const source = reportComplete && historyComplete ? [] : [label + (reportComplete ? '仅用提报占比' : historyComplete ? '仅用历史占比' : '两侧占比均不可用，拆分为0')]
+    const source = useKnownReport
+      ? [label + '提报缺行，按已对平的有效提报拆分']
+      : reportComplete && historyComplete
+        ? []
+        : [label + (reportComplete ? '仅用提报占比' : historyComplete ? '仅用历史占比' : '两侧占比均不可用，拆分为0')]
     return branches.map((branch, index) => {
-      const reportShare = reportComplete ? report[index] : historyComplete ? history[index] : null
-      const historyShare = historyComplete ? history[index] : reportComplete ? report[index] : null
+      const reportShare = useKnownReport ? verifiedReport[index] : reportComplete ? report[index] : historyComplete ? history[index] : null
+      const historyShare = useKnownReport ? verifiedReport[index] : historyComplete ? history[index] : reportComplete ? report[index] : null
       return {
         branch,
         source,
