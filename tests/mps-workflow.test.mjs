@@ -2728,3 +2728,26 @@ test('完整历史优先于缺行提报，真实零可均分，空值和全缺�
     [0, 0]
   )
 })
+
+test('基地历史占比截尾仅在同一源分母与数量完整对平时恢复，缺项和重复不强行摊满', () => {
+  const sample = input()
+  sample.report = []
+  sample.products = Array.from({ length: 4 }, (_, i) => ({ ...sample.products[0], base: String(i) }))
+  const scope = { category: '点心', group: '包点', code: 'A' }
+  sample.historyRatios = [
+    { kind: 'group', category: '点心', group: '包点', share: 1 },
+    { ...scope, kind: 'sku', share: 1 },
+    ...[1, 1, 4].map((quantity, i) => ({ ...scope, base: String(i), kind: 'base', quantity, parentQuantity: 6, share: Math.trunc((quantity / 6) * 1e7) / 1e7 }))
+  ]
+  const run = () => computeMpsWorkflow(sample).rows.filter(r => r.month === sample.context.month)
+  assert.deepEqual(
+    run().map(r => Math.round(r.demand)),
+    [20, 20, 80, 0]
+  )
+  assert.equal(run()[0].rawHistoryLayers.baseShare, 0.1666666)
+  sample.historyRatios[2].parentQuantity = 7
+  assert.ok(run().every(r => r.demand === 0))
+  sample.historyRatios[2].parentQuantity = 6
+  sample.historyRatios.push({ ...sample.historyRatios[2] })
+  assert.ok(run().every(r => r.demand === 0))
+})

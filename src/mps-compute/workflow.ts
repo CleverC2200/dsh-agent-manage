@@ -137,6 +137,7 @@ export interface MpsWorkflowInput {
   constraints: MpsConstraints
 }
 export interface MpsShareLayers {
+  baseEvidence?: { quantity: number; total: number } | null
   groupQuantity: MpsQuantity
   categoryQuantity: MpsQuantity
   skuQuantity: MpsQuantity
