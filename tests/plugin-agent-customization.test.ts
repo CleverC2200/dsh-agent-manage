@@ -63,3 +63,36 @@ it('customizes a plugin Agent under its original preset, and separates Agent ena
   expect(ctx.agentPresets.defaultId).toBe(before)
   await resources.dispose()
 })
+
+it('keeps customized business references callable across plugin version directories', async () => {
+  const { ctx, home } = await presetHarness({ companyBundle: 'absent', selectedDefault: 'minimal' })
+  const index = join(home, 'plugins.json')
+  const id = 'plugin-reader'
+  const name = 'plan-operations-daily-report'
+  const profile = { label: 'Reader', consumerCode: 'trusted-reader', skills: [name] }
+  async function install(version: string) {
+    const root = join(home, 'plugins', 'versions', version, 'node_modules', 'workbench', 'inventory-apsplan')
+    await mkdir(root, { recursive: true })
+    await writeFile(join(root, 'prompt.json'), JSON.stringify({ ...profile, persona: 'APS' }))
+    await writeFile(join(root, 'SKILL.md'), `---\nname: ${name}\ndescription: Daily report\n---\nORIGINAL\n`)
+    const resources = new BusinessResources(ctx, index)
+    await resources.load()
+    await resources.register([{ id, root, label: profile.label, prompt: 'prompt.json', publishPreset: true, profile, skillFiles: { [name]: 'SKILL.md' } }])
+    return { resources, root }
+  }
+  const first = await install('before')
+  const view = await first.resources.pluginAgent(id)
+  await first.resources.savePlugin({ id, skills: view.skills.map(skill => ({ ...skill, content: 'PERSONAL_EDIT' })) })
+  await first.resources.dispose()
+  const { resources, root } = await install('after')
+  try {
+    const updated = await resources.pluginAgent(id)
+    expect(updated.skills[0]).toMatchObject({ kind: 'reference', provider: 'business-resource', path: join(root, 'SKILL.md'), enabled: true })
+    const agent = await agentOn(ctx, 'upgraded-plugin', id, undefined, home)
+    expect((await ctx.skills.snapshot({ scope: agent, cwd: home })).complete).toBe(true)
+    expect((await ctx.skills.get(name, { scope: agent, cwd: home }))?.content).toBe('PERSONAL_EDIT')
+    expect(JSON.parse(await readFile(index, 'utf8')).customizations[id].skills[0].path).toBe(join(root, 'SKILL.md'))
+  } finally {
+    await resources.dispose()
+  }
+})

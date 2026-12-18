@@ -13,6 +13,22 @@ import { parseFrontmatterRecord } from './user-store.js'
 import { composeStandardPreset } from './standard-preset.js'
 import { readSkillHeader } from '../catalog/skill-files.js'
 
+function currentBusinessSkill(skill: UserAgentSkill, definition: BusinessResourceDefinition): UserAgentSkill {
+  if (skill.kind !== 'reference' || skill.provider !== 'business-resource' || !skill.path) return skill
+  const file = definition.skillFiles?.[skill.name]
+  if (!file || !definition.profile.skills.includes(skill.name)) return skill
+  const path = resolve(definition.root, file)
+  if (path === skill.path) return skill
+  const location = (value: string) =>
+    value
+      .split(sep)
+      .join('/')
+      .match(/^(.*\/plugins\/versions\/)[^/]+(\/node_modules\/.+)$/)
+  const previous = location(skill.path)
+  const current = location(path)
+  return previous && current && previous[1] === current[1] && previous[2] === current[2] ? { ...skill, path } : skill
+}
+
 export interface ExecutionProfile {
   label: string
   consumerCode: string
@@ -315,7 +331,7 @@ export class BusinessResources {
     }
     const d = entry.definition
     const skills =
-      custom?.skills ??
+      this.customizations.get(id)?.skills ??
       entry.skillSnapshot ??
       (await captureAgentSkills(
         this.ctx,
@@ -617,7 +633,11 @@ export class BusinessResources {
     const { profile, interpreters } = await this.originalProfile(entry, signal)
     const override = this.customizations.get(id)
     const skills = override?.skills
-      ? await this.directories.migrate(override.skills, [], d.root)
+      ? await this.directories.migrate(
+          override.skills.map(skill => currentBusinessSkill(skill, d)),
+          [],
+          d.root
+        )
       : (entry.skillSnapshot ??
         (await this.directories.migrate(
           await captureAgentSkills(
@@ -630,7 +650,7 @@ export class BusinessResources {
           d.root
         )))
     if (!override?.skills) entry.skillSnapshot = skills
-    if (override?.skills && skills.some((skill, index) => skill.directory !== override.skills![index]?.directory)) {
+    if (override?.skills && skills.some((skill, index) => skill !== override.skills![index])) {
       this.customizations.set(id, { ...override, skills })
       await this.persist()
     }
