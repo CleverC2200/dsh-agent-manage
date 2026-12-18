@@ -7,7 +7,7 @@ const parse = v => (typeof v === 'string' ? JSON.parse(v) : v)
 const text = v => (v == null ? '' : String(v).trim())
 const valid = v => v && !['合计', '全国', '归属待补全', '未归属', '未映射', '待确认'].includes(v)
 
-async function fetchRows(call, signal, model, names, measures, range, members, limit) {
+async function fetchRows(call, signal, model, names, measures, range, members, limit, options = {}) {
   const field = k => model + '.' + k
   const keys = [...names, ...measures]
   if (!keys.every(k => members.has(field(k)))) throw Error('模型缺少物料组映射或基础量字段')
@@ -18,15 +18,18 @@ async function fetchRows(call, signal, model, names, measures, range, members, l
   for (;;) {
     signal.throwIfAborted()
     const query = { dimensions, order: dimensions.map(k => [k, 'asc']), offset: rows.length, limit }
+    if (options.filters?.length) query.filters = options.filters
     if (range) {
       query.timeDimensions = [{ dimension: field('stat_time'), dateRange: range }]
       query.measures = measures.map(field)
     }
-    const payload = parse(await call('query_business_data', { action: 'query', response_mode: 'inline_complete', queries: [{ name: 'material_groups', query }] }))
-    const b = payload.datasets?.find(b => b.name === 'material_groups')
+    const name = options.name || 'material_groups'
+    const payload = parse(await call('query_business_data', { action: 'query', response_mode: 'inline_complete', queries: [{ name, query }] }))
+    const b = payload.datasets?.find(b => b.name === name)
     if (!b || !Array.isArray(b.rows) || b.offset !== rows.length || !(range ? ['ok', 'partial'] : ['ok']).includes(b.dataStatus))
       throw Error(payload.code || '物料组分组或分页不完整')
     if (range && b.dataStatus === 'partial' && b.warnings?.some(w => w.code !== 'METRIC_VALUE_UNAVAILABLE')) throw Error('基础量返回未解决的警告')
+    if (b.dataStatus === 'partial') options.gap?.('取数覆盖不完整，仅展示有效分组')
     const count = numeric(b.totalRowCount ?? b.total)
     if (total !== undefined && count !== total) throw Error('分页总数不一致')
     total = count
@@ -130,7 +133,8 @@ async function loadMapping(call, controller) {
   return mapping(await fetchRows(call, controller, mapModel, mapFields, [], null, fields, 20000))
 }
 
-async function collectMaterialGroups({ metric, model, start, end, members, policy, result, gap, call, signal, cache = {} }) {
+async function collectMaterialGroups({ metric, model, start, end, members, policy, result, gap, call, signal, cache = {}, generation }) {
+  const filters = generation && members.has(model + '.expected_generation') ? [{ member: model + '.expected_generation', operator: 'equals', values: [generation] }] : []
   const controller = signal || new AbortController().signal
   cache.mapping ??= loadMapping(call, controller)
   const index = await cache.mapping
@@ -138,7 +142,7 @@ async function collectMaterialGroups({ metric, model, start, end, members, polic
   for (const director of [false, true]) {
     const dims = ['base_name', director ? 'director_name' : 'category_name', 'sku_code']
     try {
-      const rows = await fetchRows(call, controller, model, dims, ['numerator_final', 'denominator_final', 'value_final'], [start, end], members, 4000)
+      const rows = await fetchRows(call, controller, model, dims, ['numerator_final', 'denominator_final', 'value_final'], [start, end], members, 4000, { filters })
       const batch = screen(rows, index, metric, policy, director, gap)
       if (director) result.directorGroups = batch
       else Object.assign(result, batch)
@@ -148,4 +152,4 @@ async function collectMaterialGroups({ metric, model, start, end, members, polic
     }
   }
 }
-module.exports = { collectMaterialGroups, screen, mapping }
+module.exports = { collectMaterialGroups, screen, mapping, fetchRows, loadMapping }

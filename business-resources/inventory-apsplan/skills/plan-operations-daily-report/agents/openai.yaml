@@ -1,4 +1,4 @@
 interface:
   display_name: "计划运营日报"
-  short_description: "生成昨日六项运营指标、异常榜单与今日行动建议的单页日报"
-  default_prompt: "使用 $plan-operations-daily-report 生成昨日计划运营日报，仅在当前对话交付。"
+  short_description: "生成月累计指标、截止日库存快照、异常榜单与今日行动建议的单页日报"
+  default_prompt: "使用 $plan-operations-daily-report 生成截至昨日的月累计计划运营日报，仅在当前对话交付。"

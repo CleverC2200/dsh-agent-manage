@@ -3,13 +3,14 @@ import test from 'node:test'
 import { build, names } from '../business-resources/inventory-apsplan/skills/plan-operations-daily-report/scripts/daily.cjs'
 
 function sample(complete) {
-  const rows = Array.from({ length: 7 }, (_, i) => ({ name: '客户 00' + i, value: i * 10, failed: false }))
+  const rows = Array.from({ length: 7 }, (_, i) => ({ name: '销售组' + i, code: '00' + i, path: '大区 / 省区', value: i * 10, failed: false }))
   return {
-    day: '2020-01-01',
+    day: '2020-01-02',
+    cadence: 'daily',
     example: true,
     scope: '测试',
     source: '模拟数据',
-    directory: { customer: { '006': '示例客户' } },
+
     metrics: {
       作废率: {
         value: 5,
@@ -18,7 +19,10 @@ function sample(complete) {
         sample: true,
         complete,
         groupTargets: true,
-        dimension: '客户',
+        dimension: '大区 → 省区 → 销售组',
+        range: ['2020-01-01', '2020-01-02'],
+        previousRange: ['2020-01-01', '2020-01-01'],
+        groupRange: ['2020-01-01', '2020-01-02'],
         rows
       }
     }
@@ -37,8 +41,8 @@ test('complete sample groups retain named watch rows without a national verdict 
     [60, 50, 40, 30, 20]
   )
   assert.equal(first.top[0].code, '006')
-  assert.match(html, /示例客户/)
-  assert.match(html, /客户（样本）/)
+  assert.match(html, /销售组6/)
+  assert.match(html, /销售组（样本）/)
 })
 
 test('incomplete groups and missing daily values never produce a sample ranking', () => {
