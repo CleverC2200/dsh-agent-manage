@@ -137,6 +137,7 @@ export interface MpsWorkflowInput {
   constraints: MpsConstraints
 }
 export interface MpsShareLayers {
+  baseEvidence?: { quantity: number; total: number } | null
   groupQuantity: MpsQuantity
   categoryQuantity: MpsQuantity
   skuQuantity: MpsQuantity
@@ -682,7 +683,10 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       }
     }
     const canUseSourceFallback = !duplicate && !identityMissing && !(input.sourceIssues.report.length && input.sourceIssues.history.length)
-    const sourceFallback = canUseSourceFallback && (!zeroReportCategory || group.some(row => row.historyShare === null)) ? splitSourceFallback(group) : null
+    const sourceFallback =
+      canUseSourceFallback && (!zeroReportCategory || group.some(row => row.historyShare === null))
+        ? splitSourceFallback(group, row => missingReport.has(coefficientKey(row)))
+        : null
     for (const row of group) {
       if (zeroReportCategory) {
         row.reportShare = 0

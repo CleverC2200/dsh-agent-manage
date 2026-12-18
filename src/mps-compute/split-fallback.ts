@@ -3,7 +3,7 @@ import type { MpsQuantity, MpsWorkflowRow } from './workflow.ts'
 export type MpsReportRatio =
   | { kind: 'group'; category: string; group: string; share: MpsQuantity }
   | { kind: 'sku'; category: string; group: string; code: string; share: MpsQuantity }
-  | { kind: 'base'; category: string; group: string; code: string; base: string; share: MpsQuantity }
+  | { kind: 'base'; category: string; group: string; code: string; base: string; share: MpsQuantity; quantity?: MpsQuantity; parentQuantity?: MpsQuantity }
 
 const valid = (value: MpsQuantity): value is number => value !== null && Number.isFinite(value) && value >= 0
 const ratioKey = (row: MpsReportRatio) => JSON.stringify([row.kind, row.category, row.group, 'code' in row ? row.code : '', 'base' in row ? row.base : ''])
@@ -13,27 +13,61 @@ const complete = (shares: MpsQuantity[]) =>
 
 export function historyRatioLookup(ratios: MpsReportRatio[]) {
   const index = new Map<string, MpsQuantity>()
+  const evidence = new Map<string, { quantity: number; total: number } | null>()
   for (const ratio of ratios) {
     const key = ratioKey(ratio)
+    if (ratio.kind === 'base') {
+      const { quantity, parentQuantity: total, share } = ratio
+      evidence.set(
+        key,
+        !index.has(key) &&
+          quantity != null &&
+          total != null &&
+          valid(quantity) &&
+          valid(total) &&
+          total > 0 &&
+          valid(share) &&
+          share <= 1 &&
+          Math.abs(quantity / total - share) <= 1e-7 + 1e-12
+          ? { quantity, total }
+          : null
+      )
+    }
     index.set(key, !index.has(key) && valid(ratio.share) && ratio.share <= 1 ? ratio.share : null)
   }
   return ({ category, group, code, base }: MpsWorkflowRow) => {
     const read = (ratio: MpsReportRatio) => index.get(ratioKey(ratio)) ?? null
     const groupShare = read({ kind: 'group', category, group, share: null })
     const skuShare = read({ kind: 'sku', category, group, code, share: null })
-    const baseShare = read({ kind: 'base', category, group, code, base, share: null })
+    const baseKey = { kind: 'base' as const, category, group, code, base, share: null }
+    const baseShare = read(baseKey)
+    const baseEvidence = evidence.get(ratioKey(baseKey))
     const product = groupShare === null || skuShare === null || baseShare === null ? null : groupShare * skuShare * baseShare
-    return { groupShare, skuShare, baseShare, product }
+    return { groupShare, skuShare, baseShare, product, ...(baseEvidence === undefined ? {} : { baseEvidence }) }
   }
 }
 
-export function splitSourceFallback(rows: MpsWorkflowRow[]) {
+function reconciledBaseShares(branches: MpsWorkflowRow[][]) {
+  const amounts = branches.map(([row]) => row.historyLayers.baseEvidence)
+  const total = amounts.find(value => value != null)?.total
+  if (
+    !total ||
+    amounts.some(
+      (value, index) => value === null || (value && (value.total !== total || branches[index][0].historyLayers.baseShare !== branches[index][0].rawHistoryLayers?.baseShare))
+    )
+  )
+    return null
+  const sum = amounts.reduce((value, row) => value + (row?.quantity ?? 0), 0)
+  if (Math.abs(total - sum) > 1e-8) return null
+  return amounts.map(value => (value?.quantity ?? 0) / total)
+}
+
+export function splitSourceFallback(rows: MpsWorkflowRow[], missingAsZero: (row: MpsWorkflowRow) => boolean) {
   const weights = new Map<MpsWorkflowRow, { share: number; groupShare: number; sources: string[] }>()
   type Layer = 'groupShare' | 'skuShare' | 'baseShare'
   const partition = (branches: MpsWorkflowRow[][], layer: Layer, reportParent: number, historyParent: number) => {
     const report = branches.map(([row]) => row.reportLayers[layer])
     const history = branches.map(([row]) => row.historyLayers[layer])
-    const reportComplete = complete(report)
     if (branches[0]?.[0].rawHistoryLayers && history.every(valid)) {
       const residual = 1 - history.reduce((sum, value) => sum + value, 0)
       if (Math.abs(residual) > 1e-8 && Math.abs(residual) <= history.length * 5e-8 + 1e-12) {
@@ -42,18 +76,25 @@ export function splitSourceFallback(rows: MpsWorkflowRow[]) {
       }
     }
     const historyComplete = complete(history)
+    const reportComplete = complete(report)
+    const verifiedReport = report.map((value, index) => (value === null && branches[index].every(row => row.reportQuantity === 0 && missingAsZero(row)) ? 0 : value))
+    const useKnownReport = !reportComplete && !historyComplete && complete(verifiedReport)
+    const verifiedHistory = layer === 'baseShare' && !reportComplete && !historyComplete && !useKnownReport ? reconciledBaseShares(branches) : null
     const label = { groupShare: '物料组', skuShare: 'SKU', baseShare: '基地' }[layer]
-    const source = reportComplete && historyComplete ? [] : [label + (reportComplete ? '仅用提报占比' : historyComplete ? '仅用历史占比' : '两侧占比均不可用，拆分为0')]
-    return branches.map((branch, index) => {
-      const reportShare = reportComplete ? report[index] : historyComplete ? history[index] : null
-      const historyShare = historyComplete ? history[index] : reportComplete ? report[index] : null
-      return {
-        branch,
-        source,
-        report: reportParent * (reportShare ?? 0),
-        history: historyParent * (historyShare ?? 0)
-      }
-    })
+    const source = verifiedHistory
+      ? ['基地历史占比尾差按已对平的来源数量核对']
+      : useKnownReport
+        ? [label + '提报缺行，按已对平的有效提报拆分']
+        : reportComplete && historyComplete
+          ? []
+          : [label + (reportComplete ? '仅用提报占比' : historyComplete ? '仅用历史占比' : '两侧占比均不可用，拆分为0')]
+    const singleSource = reportComplete ? report : historyComplete ? history : useKnownReport ? verifiedReport : verifiedHistory
+    return branches.map((branch, index) => ({
+      branch,
+      source,
+      report: reportParent * ((reportComplete ? report : singleSource)?.[index] ?? 0),
+      history: historyParent * ((historyComplete ? history : singleSource)?.[index] ?? 0)
+    }))
   }
   const reportShares = rows.map(row => row.reportShare)
   const historyShares = rows.map(row => row.historyShare)
