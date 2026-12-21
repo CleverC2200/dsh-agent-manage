@@ -1,478 +1,403 @@
 {
   "example": true,
-  "day": "2026-12-14",
+  "day": "2026-12-17",
   "scope": "全国",
   "source": "日报样例 · 非实际经营数据",
   "metrics": {
     "作废率": {
       "value": 2.31,
+      "numerator": 24255,
+      "denominator": 1050000,
       "previous": 2.42,
       "comparable": true,
       "target": "< 6%",
       "status": "达标",
       "complete": true,
-      "groupTargets": true,
-      "dimension": "大区 → 省区 → 销售组",
+      "groupTargets": false,
+      "dimension": "省区",
       "rows": [
         {
-          "name": "南京一组",
-          "path": "华东 / 江苏",
-          "code": "SG001",
-          "value": 9.21,
-          "failed": true
+          "name": "江苏省区",
+          "path": "",
+          "value": 9.21
         },
         {
-          "name": "广州二组",
-          "path": "华南 / 广东",
-          "code": "SG002",
-          "value": 7.83,
-          "failed": true
+          "name": "广东省区",
+          "path": "",
+          "value": 7.83
         },
         {
-          "name": "武汉一组",
-          "path": "华中 / 湖北",
-          "code": "SG003",
-          "value": 11.36,
-          "failed": true
+          "name": "湖北省区",
+          "path": "",
+          "value": 11.36
         },
         {
-          "name": "杭州三组",
-          "path": "华东 / 浙江",
-          "code": "SG004",
-          "value": 6.97,
-          "failed": true
+          "name": "浙江省区",
+          "path": "",
+          "value": 6.97
         },
         {
-          "name": "成都二组",
-          "path": "西南 / 四川",
-          "code": "SG005",
-          "value": 8.55,
-          "failed": true
+          "name": "四川省区",
+          "path": "",
+          "value": 8.55
         },
         {
-          "name": "石家庄一组",
-          "path": "华北 / 河北",
-          "code": "SG006",
-          "value": 10.42,
-          "failed": true
+          "name": "河北省区",
+          "path": "",
+          "value": 10.42
         }
       ],
       "range": [
         "2026-12-01",
-        "2026-12-14"
+        "2026-12-17"
       ],
       "groupRange": [
         "2026-12-01",
-        "2026-12-14"
+        "2026-12-17"
       ],
       "previousRange": [
         "2026-12-01",
-        "2026-12-13"
+        "2026-12-16"
       ]
     },
     "改单率": {
       "value": 2.18,
+      "numerator": 22236,
+      "denominator": 1020000,
       "previous": 1.96,
       "comparable": true,
       "target": "< 2%",
       "status": "未达",
       "complete": true,
-      "groupTargets": true,
-      "dimension": "大区 → 省区 → 销售组",
+      "groupTargets": false,
+      "dimension": "省区",
       "rows": [
         {
-          "name": "南京一组",
-          "path": "华东 / 江苏",
-          "code": "SG001",
-          "value": 8.62,
-          "failed": true
+          "name": "江苏省区",
+          "path": "",
+          "value": 8.62
         },
         {
-          "name": "广州二组",
-          "path": "华南 / 广东",
-          "code": "SG002",
-          "value": 7.14,
-          "failed": true
+          "name": "广东省区",
+          "path": "",
+          "value": 7.14
         },
         {
-          "name": "武汉一组",
-          "path": "华中 / 湖北",
-          "code": "SG003",
-          "value": 6.25,
-          "failed": true
+          "name": "湖北省区",
+          "path": "",
+          "value": 6.25
         },
         {
-          "name": "杭州三组",
-          "path": "华东 / 浙江",
-          "code": "SG004",
-          "value": 5.36,
-          "failed": true
+          "name": "浙江省区",
+          "path": "",
+          "value": 5.36
         },
         {
-          "name": "成都二组",
-          "path": "西南 / 四川",
-          "code": "SG005",
-          "value": 4.28,
-          "failed": true
+          "name": "四川省区",
+          "path": "",
+          "value": 4.28
         },
         {
-          "name": "石家庄一组",
-          "path": "华北 / 河北",
-          "code": "SG006",
-          "value": 1.72,
-          "failed": false
+          "name": "河北省区",
+          "path": "",
+          "value": 1.72
         }
       ],
       "range": [
         "2026-12-01",
-        "2026-12-14"
+        "2026-12-17"
       ],
       "groupRange": [
         "2026-12-01",
-        "2026-12-14"
+        "2026-12-17"
       ],
       "previousRange": [
         "2026-12-01",
-        "2026-12-13"
+        "2026-12-16"
       ]
     },
     "订单满足率": {
       "value": 96.54,
+      "numerator": 965400,
+      "denominator": 1000000,
       "previous": 97.14,
       "comparable": true,
       "target": "> 95%",
       "status": "达标",
       "complete": true,
-      "groupTargets": true,
-      "dimension": "基地 → 品类 → 物料组",
+      "groupTargets": false,
+      "dimension": "基地 × 品类",
       "rows": [
         {
-          "name": "黑芝麻系列",
-          "path": "郑州 / 汤圆",
-          "code": "MG001",
-          "value": 97.12,
-          "failed": false
+          "path": "郑州",
+          "name": "汤圆",
+          "value": 97.12
         },
         {
-          "name": "猪肉系列",
-          "path": "成都 / 水饺",
-          "code": "MG002",
-          "value": 92.35,
-          "failed": true
+          "path": "成都",
+          "name": "水饺",
+          "value": 92.35
         },
         {
-          "name": "鲜肉系列",
-          "path": "苏州 / 馄饨",
-          "code": "MG003",
-          "value": 93.84,
-          "failed": true
+          "path": "苏州",
+          "name": "馄饨",
+          "value": 93.84
         },
         {
-          "name": "甜包系列",
-          "path": "广州 / 面点",
-          "code": "MG004",
-          "value": 96.32,
-          "failed": false
+          "path": "广州",
+          "name": "面点",
+          "value": 96.32
         },
         {
-          "name": "葱油系列",
-          "path": "郑州 / 饼类",
-          "code": "MG005",
-          "value": 94.51,
-          "failed": true
+          "path": "郑州",
+          "name": "饼类",
+          "value": 94.51
         },
         {
-          "name": "三鲜系列",
-          "path": "郑州 / 水饺",
-          "code": "MG006",
-          "value": 86.72,
-          "failed": true
+          "path": "郑州",
+          "name": "水饺",
+          "value": 86.72
         },
         {
-          "name": "花生系列",
-          "path": "成都 / 汤圆",
-          "code": "MG007",
-          "value": 89.16,
-          "failed": true
+          "path": "成都",
+          "name": "汤圆",
+          "value": 89.16
         },
         {
-          "name": "馒头系列",
-          "path": "广州 / 面点",
-          "code": "MG008",
-          "value": 98.21,
-          "failed": false
+          "path": "武汉",
+          "name": "面点",
+          "value": 98.21
         }
       ],
       "range": [
         "2026-12-01",
-        "2026-12-14"
+        "2026-12-17"
       ],
       "groupRange": [
         "2026-12-01",
-        "2026-12-14"
+        "2026-12-17"
       ],
       "previousRange": [
         "2026-12-01",
-        "2026-12-13"
+        "2026-12-16"
       ]
     },
     "准交率": {
       "value": 99.72,
+      "numerator": 9972,
+      "denominator": 10000,
+      "pending": 0,
       "previous": 99.81,
       "comparable": true,
       "target": "> 98.5%",
       "status": "达标",
       "complete": true,
-      "groupTargets": true,
-      "dimension": "基地 → 品类 → 物料组",
+      "groupTargets": false,
+      "dimension": "基地 × 品类",
       "rows": [
         {
-          "name": "黑芝麻系列",
-          "path": "郑州 / 汤圆",
-          "code": "MG001",
-          "value": 96.53,
-          "failed": true
+          "path": "郑州",
+          "name": "汤圆",
+          "value": 96.53
         },
         {
-          "name": "猪肉系列",
-          "path": "成都 / 水饺",
-          "code": "MG002",
-          "value": 97.14,
-          "failed": true
+          "path": "成都",
+          "name": "水饺",
+          "value": 97.14
         },
         {
-          "name": "鲜肉系列",
-          "path": "苏州 / 馄饨",
-          "code": "MG003",
-          "value": 99.15,
-          "failed": false
+          "path": "苏州",
+          "name": "馄饨",
+          "value": 99.15
         },
         {
-          "name": "甜包系列",
-          "path": "广州 / 面点",
-          "code": "MG004",
-          "value": 98.12,
-          "failed": true
+          "path": "广州",
+          "name": "面点",
+          "value": 98.12
         },
         {
-          "name": "葱油系列",
-          "path": "郑州 / 饼类",
-          "code": "MG005",
-          "value": 99.24,
-          "failed": false
+          "path": "郑州",
+          "name": "饼类",
+          "value": 99.24
         },
         {
-          "name": "三鲜系列",
-          "path": "郑州 / 水饺",
-          "code": "MG006",
-          "value": 94.26,
-          "failed": true
+          "path": "郑州",
+          "name": "水饺",
+          "value": 94.26
         },
         {
-          "name": "花生系列",
-          "path": "成都 / 汤圆",
-          "code": "MG007",
-          "value": 95.81,
-          "failed": true
+          "path": "成都",
+          "name": "汤圆",
+          "value": 95.81
         },
         {
-          "name": "馒头系列",
-          "path": "广州 / 面点",
-          "code": "MG008",
-          "value": 99.86,
-          "failed": false
+          "path": "武汉",
+          "name": "面点",
+          "value": 99.86
         }
       ],
       "range": [
         "2026-12-01",
-        "2026-12-14"
+        "2026-12-17"
       ],
       "groupRange": [
         "2026-12-01",
-        "2026-12-14"
+        "2026-12-17"
       ],
       "previousRange": [
         "2026-12-01",
-        "2026-12-13"
+        "2026-12-16"
       ]
     },
     "60天以上货龄占比": {
       "value": 3.61,
+      "numerator": 93138,
+      "denominator": 2580000,
       "previous": 3.47,
       "comparable": true,
-      "snapshot": "2026-12-14",
+      "snapshot": "2026-12-17",
       "target": null,
       "status": "待确认",
       "complete": true,
       "groupTargets": false,
-      "dimension": "基地 → 品类 → 物料组",
+      "dimension": "基地 × 品类",
       "rows": [
         {
-          "name": "黑芝麻系列",
-          "path": "郑州 / 汤圆",
-          "code": "MG001",
-          "value": 32.48,
-          "failed": false
+          "path": "郑州",
+          "name": "汤圆",
+          "value": 32.48
         },
         {
-          "name": "猪肉系列",
-          "path": "成都 / 水饺",
-          "code": "MG002",
-          "value": 26.35,
-          "failed": false
+          "path": "成都",
+          "name": "水饺",
+          "value": 26.35
         },
         {
-          "name": "鲜肉系列",
-          "path": "苏州 / 馄饨",
-          "code": "MG003",
-          "value": 21.68,
-          "failed": false
+          "path": "苏州",
+          "name": "馄饨",
+          "value": 21.68
         },
         {
-          "name": "甜包系列",
-          "path": "广州 / 面点",
-          "code": "MG004",
-          "value": 18.24,
-          "failed": false
+          "path": "广州",
+          "name": "面点",
+          "value": 18.24
         },
         {
-          "name": "葱油系列",
-          "path": "郑州 / 饼类",
-          "code": "MG005",
-          "value": 15.06,
-          "failed": false
+          "path": "郑州",
+          "name": "饼类",
+          "value": 15.06
         },
         {
-          "name": "三鲜系列",
-          "path": "郑州 / 水饺",
-          "code": "MG006",
-          "value": 4.16,
-          "failed": false
+          "path": "郑州",
+          "name": "水饺",
+          "value": 4.16
         },
         {
-          "name": "花生系列",
-          "path": "成都 / 汤圆",
-          "code": "MG007",
-          "value": 3.54,
-          "failed": false
+          "path": "成都",
+          "name": "汤圆",
+          "value": 3.54
         },
         {
-          "name": "馒头系列",
-          "path": "广州 / 面点",
-          "code": "MG008",
-          "value": 12.37,
-          "failed": false
+          "path": "武汉",
+          "name": "面点",
+          "value": 12.37
         }
       ],
       "range": [
-        "2026-12-14",
-        "2026-12-14"
+        "2026-12-17",
+        "2026-12-17"
       ],
       "groupRange": [
-        "2026-12-14",
-        "2026-12-14"
+        "2026-12-17",
+        "2026-12-17"
       ],
       "previousRange": [
-        "2026-12-13",
-        "2026-12-13"
+        "2026-12-16",
+        "2026-12-16"
       ]
     },
     "可发货天数": {
       "value": 10.32,
+      "numerator": 2580000,
+      "denominator": 250000,
       "previous": 11.02,
       "comparable": true,
-      "snapshot": "2026-12-14",
+      "snapshot": "2026-12-17",
       "target": "< 12.5 天",
       "status": "达标",
       "complete": true,
-      "groupTargets": true,
-      "dimension": "基地 → 品类 → 物料组",
+      "groupTargets": false,
+      "dimension": "基地 × 品类",
       "rows": [
         {
-          "name": "黑芝麻系列",
-          "path": "郑州 / 汤圆",
-          "code": "MG001",
-          "value": 19.28,
-          "failed": true
+          "path": "郑州",
+          "name": "汤圆",
+          "value": 19.28
         },
         {
-          "name": "猪肉系列",
-          "path": "成都 / 水饺",
-          "code": "MG002",
-          "value": 24.61,
-          "failed": true
+          "path": "成都",
+          "name": "水饺",
+          "value": 24.61
         },
         {
-          "name": "鲜肉系列",
-          "path": "苏州 / 馄饨",
-          "code": "MG003",
-          "value": 16.52,
-          "failed": true
+          "path": "苏州",
+          "name": "馄饨",
+          "value": 16.52
         },
         {
-          "name": "甜包系列",
-          "path": "广州 / 面点",
-          "code": "MG004",
-          "value": 22.37,
-          "failed": true
+          "path": "广州",
+          "name": "面点",
+          "value": 22.37
         },
         {
-          "name": "葱油系列",
-          "path": "郑州 / 饼类",
-          "code": "MG005",
-          "value": 12.17,
-          "failed": false
+          "path": "郑州",
+          "name": "饼类",
+          "value": 12.17
         },
         {
-          "name": "三鲜系列",
-          "path": "郑州 / 水饺",
-          "code": "MG006",
-          "value": 9.23,
-          "failed": false
+          "path": "郑州",
+          "name": "水饺",
+          "value": 9.23
         },
         {
-          "name": "花生系列",
-          "path": "成都 / 汤圆",
-          "code": "MG007",
-          "value": 10.05,
-          "failed": false
+          "path": "成都",
+          "name": "汤圆",
+          "value": 10.05
         },
         {
-          "name": "馒头系列",
-          "path": "广州 / 面点",
-          "code": "MG008",
-          "value": 15.68,
-          "failed": true
+          "path": "武汉",
+          "name": "面点",
+          "value": 15.68
         }
       ],
       "range": [
-        "2026-12-14",
-        "2026-12-14"
+        "2026-12-17",
+        "2026-12-17"
       ],
       "groupRange": [
-        "2026-12-14",
-        "2026-12-14"
+        "2026-12-17",
+        "2026-12-17"
       ],
       "previousRange": [
-        "2026-12-13",
-        "2026-12-13"
+        "2026-12-16",
+        "2026-12-16"
       ]
     }
   },
-  "headline": "月累计改单率超标，优先复核南京一组及郑州三鲜系列",
-  "note": "模拟数据仅供演示，未向飞书发送。",
+  "headline": "订单满足率 96.54%，较前日下降0.60个百分点，全国达标",
+  "note": "分组仅按风险方向排序，不套用全国目标。",
   "insights": {
-    "作废率": "全国月累计 2.31%，武汉一组（SG003）为 11.36%，在销售组中最高。",
-    "改单率": "全国月累计 2.18%，南京一组（SG001）为 8.62%，广州二组（SG002）为 7.14%。",
-    "订单满足率": "全国月累计 96.54%，郑州三鲜系列（MG006）为 86.72%，在物料组中最低。",
-    "准交率": "全国月累计 99.72%，郑州三鲜系列（MG006）为 94.26%，两项履约指标均需核查。",
-    "60天以上货龄占比": "全国 3.61%，郑州黑芝麻系列（MG001）为 32.48%，目标待确认。",
-    "可发货天数": "全国 10.32 天，成都猪肉系列（MG002）达 24.61 天。"
+    "订单满足率": "月累计96.54%，较前日下降0.60个百分点，高于目标线1.54个百分点。",
+    "准交率": "月累计99.72%，较前日下降0.09个百分点，高于目标线1.22个百分点。",
+    "60天以上货龄占比": "快照3.61%，目标待确认，较前日上升0.14个百分点，榜上5组中有2组来自郑州。",
+    "可发货天数": "快照10.32天，较前日下降0.70天，低于目标线2.18天。",
+    "作废率": "月累计2.31%，较前日下降0.11个百分点，低于目标线3.69个百分点。",
+    "改单率": "月累计2.18%，较前日上升0.22个百分点，高于目标线0.18个百分点。"
   },
   "actions": {
-    "销售": "核对南京一组（SG001）改单记录及武汉一组（SG003）作废原因。",
-    "履约": "核查郑州三鲜系列（MG006）的配货缺口与交付计划。",
-    "库存": "复核成都猪肉系列（MG002）的日均需求及郑州黑芝麻系列（MG001）的库存批次。"
+    "销售": "针对江苏省区，核对改单时间与需求变更记录，确认最终订货量。",
+    "基地": "针对郑州 / 水饺，逐单核对订货量与实发量，确认缺口和补发时间。",
+    "计划": "针对郑州 / 汤圆，按剩余保质期排查高货龄批次，列出优先出库计划。"
   },
   "cadence": "daily"
 }

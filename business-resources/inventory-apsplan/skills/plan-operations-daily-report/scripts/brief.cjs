@@ -1,28 +1,26 @@
 'use strict'
 const {build,display,tasks}=require('./daily.cjs')
-const {salesMetric}=require('./collect.cjs')
-const labels=['满足','准交','货龄','天数','作废','改单']
 const round=x=>x.toFixed(2)
 const count=x=>Number(x.toFixed(2)).toLocaleString('zh-CN',{maximumFractionDigits:2})
-const areas={履约:[0,1],库存:[2,3],销售:[4,5]}
+const areas={销售:[4,5],基地:[0,1],计划:[2,3]}
 const checks=[
- ['核查缺货订单与配货记录','核对原订货量和实际发货量'],
- ['核对承诺时间和实际交付时间','逐单复核交期和签收记录'],
- ['排查高货龄批次和出库顺序','核对剩余保质期与消化计划'],
- ['核对可发库存和日均需求','复核需求计划及库存调拨安排'],
- ['核对作废原因和待判定明细','复核作废订单与原始数量'],
- ['复核改单时间与需求变更记录','核查改单原因及订单确认流程']
+ ['逐单核对订货量与实发量，确认缺口和补发时间','核查缺货订单与配货记录，列出待补发清单'],
+ ['核对承诺及签收时间，单列待确认订单','逐单复核交期和签收记录，反馈待确认清单'],
+ ['按剩余保质期排查高货龄批次，列出优先出库计划','核对剩余保质期，确认分批消化计划'],
+ ['核对可发库存和日均需求，复核后续排产量','复核需求计划，列出可调拨批次与数量'],
+ ['逐单核对作废原因，反馈待判定明细','复核作废订单与原始数量，标记需确认的需求'],
+ ['核对改单时间与需求变更记录，确认最终订货量','按原因整理改单明细，确认订单变更截止时间']
 ]
 function describe(f,m,i){
- const gap=m.value==null
+ const gap=f.value==null
  const value=gap?'缺数':round(m.value)+f.unit
  const target=m.target?.match(/^([<>≤≥]=?)\s*([\d.]+)/)
  const diff=!gap&&target?m.value-Number(target[2]):null
- const delta=m.comparable?m.value-m.previous:null
+ const delta=!gap&&!m.sample&&m.comparable&&m.previous!=null?m.value-m.previous:null
  const unit=f.unit==='天'?'天':'个百分点'
  const grouped=new Map()
  for(const r of f.top){
-  const place=r.path.split(' / ')[salesMetric(f.name)?1:0]
+  const place=r.path||r.name
   grouped.set(place,(grouped.get(place)||0)+1)
  }
  const leader=[...grouped].sort((a,b)=>b[1]-a[1])[0]
@@ -31,10 +29,10 @@ function describe(f,m,i){
  const scope=m.groupSample||m.sample?'样本榜':'榜上'
  const evidence={}
  if(first){
-  evidence.extreme=scope+'首位'+first.name+'为'+local
+  evidence.extreme=scope+'首位'+first.label+'为'+local
   if(ties>1)evidence.tie=scope+ties+'组并列'+local
   if(leader[1]>1)evidence.cluster=scope+f.top.length+'组中有'+leader[1]+'组来自'+leader[0]
-  if(first.denominator!=null&&i===1)evidence.orders=first.path.split(' / ')[0]+first.name+'准交'+count(first.numerator)+'/'+count(first.denominator)+'张'
+  if(first.denominator!=null&&first.numerator!=null&&i===1)evidence.orders=first.label+'准交'+count(first.numerator)+'/'+count(first.denominator)+'张'
  }
  if(delta!=null)evidence.change=Math.abs(delta)<0.005?'按两位小数显示与前日持平':'较前日'+(delta>0?'上升':'下降')+round(Math.abs(delta))+unit
  if(diff!=null&&!m.sample)evidence.target=(diff>0?'高于目标线':diff<0?'低于目标线':'处于目标线')+(diff?round(Math.abs(diff))+unit:'')
@@ -42,7 +40,11 @@ function describe(f,m,i){
  if(m.pending)evidence.pending=count(m.pending)+(i===1?'张待确认':'条待判定')
  if(m.demandDifference)evidence.demand='分组日均需求合计比全国'+(m.demandDifference>0?'多':'少')+count(Math.abs(m.demandDifference))+'件'
  const direction=delta==null?'不可比':Math.abs(delta)<0.005?'持平':(delta>0)===(i<2)?'改善':'恶化'
+ const audit=m.audit
+ const rankingNote=i===1&&audit?.missing&&f.top.length?
+  '准交率按'+audit.groups+'个有效分组排名，排除'+audit.missing+'个归属缺失组'+(audit.missingDetail?'（'+audit.missingDetail+'）':'')+'，全国准交率仍按执行单去重统计':undefined
  return {id:i,name:f.name,value,status:f.status,target:m.target,previous:m.previous==null?null:round(m.previous)+f.unit,
+  rankingNote,
   delta:f.delta,direction,sample:!!m.sample,groupSample:!!m.groupSample,groups:m.audit?.groups??m.rows.length,missing:m.audit?.missing||0,
   reason:m.reason,coverage:m.coverage,pending:m.pending,ranked:f.top.length,evidence,checks:checks[i]}
 }
@@ -66,11 +68,16 @@ function compose(state,summary,advice={}){
  const {gaps}=state
  const notices=[]
  const issues=[]
- const priorities=ms.filter(m=>m.status==='未达')
+ const primary=ms.slice(0,4).filter(m=>m.value!=='缺数')
+ const candidates=primary.length?primary:ms.filter(m=>m.value!=='缺数')
+ const priorities=candidates.filter(m=>m.status==='未达')
  const selected=Number.isInteger(advice.focus)?ms[advice.focus]:null
- const focus=selected&&(!priorities.length||priorities.includes(selected))&&selected.value!=='缺数'?selected:priorities[0]||ms.find(m=>m.value!=='缺数')
- report.headline=(gaps.length?'数据不完整 · ':'')+focus.name+' '+focus.value+'，'+({未达:'未达目标',达标:'全国达标',待确认:'目标待确认',仅样本:'仅供样本参考'}[focus.status]||focus.status)
- if(report.headline.length>36)report.headline=report.headline.split('，')[0]
+ const focus=selected&&candidates.includes(selected)&&(!priorities.length||priorities.includes(selected))&&selected.value!=='缺数'?selected:priorities[0]||candidates.find(m=>m.direction==='恶化')||candidates[0]
+ const verdict=({未达:'未达目标',达标:'全国达标',待确认:'目标待确认',仅样本:'仅供样本参考'}[focus.status]||focus.status)
+ const head=(gaps.length?'数据不完整 · ':'')+focus.name+' '+focus.value
+ const trend=focus.direction==='恶化'?focus.evidence.change:null
+ const full=[head,trend,verdict].filter(Boolean).join('，')
+ report.headline=full.length<=36?full:head+'，'+verdict
  report.insights={}
  report.actions={}
  for(const m of ms){
@@ -81,9 +88,9 @@ function compose(state,summary,advice={}){
   if(m.value==='缺数')parts.push(m.reason||'等待数据补齐')
   else{
    if(m.status==='待确认')parts.push('目标待确认')
-   if(m.reason)parts.push('榜单缺失')
+   if(m.reason)parts.push('分组缺失')
    const keys=Array.isArray(item?.use)?item.use.slice(0,2):[]
-   const preferred=['coverage','orders','tie','cluster','target','demand','change','extreme','pending']
+   const preferred=['coverage','pending','change','target','demand','cluster','tie','orders','extreme']
    const included=new Set()
    for(const k of keys.concat(preferred)){
     if(included.size>=2)break
@@ -96,26 +103,25 @@ function compose(state,summary,advice={}){
    }
   }
   report.insights[m.name]=parts.join('，')+'。'
-  if(m.missing)notices.push(m.name+'样本榜排除'+m.missing+'条未映射记录')
+  if(m.rankingNote)notices.push(m.rankingNote)
+  else if(m.missing&&m.ranked)notices.push(m.name+'样本榜排除'+m.missing+'条归属缺失记录')
   if(choices.demand)notices.push(choices.demand+'，榜单仅供核查')
-  if(m.pending)notices.push(m.name+choices.pending+(i===1?'，已计入分母':''))
+  if(m.pending)notices.push(m.name+choices.pending+(i===1?'，计入订单张数，不计入未准交张数':''))
  }
  const facts=display(build(report).facts)
  for(const area of tasks){
   const action=advice.actions?.[area]
   const pool=areas[area].map(i=>ms[i])
-  const m=pool.find(x=>x.id===action?.id&&x.ranked)||pool.find(x=>x.status==='未达'&&x.ranked)||pool.find(x=>x.ranked)
+  const m=pool.find(x=>x.id===action?.id&&x.ranked)||pool.find(x=>x.status==='未达'&&x.ranked)||pool.find(x=>x.direction==='恶化'&&x.ranked)||pool.find(x=>x.ranked)
   if(!m){report.actions[area]='先核对'+area+'指标的数据覆盖范围及分组结果。';continue}
-  const {name:title,code,path}=facts[m.id].top[0]
-  const target=(salesMetric(m.name)?'':path.split(' / ')[0])+title+(code?'（'+code+'）':'')
-  const step=m.checks[action?.check===1?1:0]
-  const detail=action?.suggestion
+  const target=facts[m.id].top[0].label
+  const step=m.checks[action?.id===m.id&&action.check===1?1:0]
+  const detail=action?.id===m.id?action.suggestion:null
   if(detail&&!clean(detail))issues.push(area)
-  const subject=target.length>32?m.name+'榜首组':target
+  const subject=target.length>32?m.name+'首位分组':target
   report.actions[area]='针对'+subject+'，'+step+(detail&&clean(detail)&&subject.length+step.length+detail.length<68?'，'+detail:'')+'。'
  }
- if(gaps.length)notices.unshift('数据不完整，'+gaps.map(g=>g.name+g.stage+'缺失').join('、'))
- if(ms.slice(4).every(m=>m.ranked&&state.report.metrics[m.name].rows.every(r=>r.name===r.path.split(' / ')[1])))notices.push('销售组取销售区域，本期与省区同名')
+ if(gaps.length)notices.unshift('数据不完整，'+gaps.map(g=>g.name+g.stage+'（'+g.reason+'）').join('、'))
  if(report.day.endsWith('-01'))notices.push('跨月比较，累计天数不同')
  report.note=notices.join('。')+(notices.length?'。':'')
  return {report,issues}
