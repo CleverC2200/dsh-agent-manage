@@ -1,7 +1,7 @@
 'use strict'
 const {periods}=require('./periods.cjs')
-const {group,mapModel,mapFields,number}=require('./groups.cjs')
-const ontime=require('./ontime.cjs')
+const {group,fields,dimension,number,stockMetric,salesMetric,equal}=require('./groups.cjs')
+const {checkOrders}=require('./ontime.cjs')
 const models={
   订单满足率:'workbench_fulfillment_qa',准交率:'workbench_ontime_qa',
   '60天以上货龄占比':'workbench_stock_age_qa',可发货天数:'workbench_stock_turnover_qa',
@@ -9,7 +9,7 @@ const models={
 }
 const parse=x=>typeof x==='string'?JSON.parse(x):x
 const requireOk=(x,code)=>{if(!x)throw Error(code)}
-const codes=new Set(['模型字段不全','数据批次不一致','分页不完整','快照日不符','查询告警','分组口径不可加','全国值校验失败','明细重复','汇总与明细不符','物料字典缺失','准交去重失败','数据缺失','口径版本不一致','授权范围变化'])
+const codes=new Set(['模型字段不全','数据批次不一致','分页不完整','快照日不符','查询告警','分组口径不可加','全国值校验失败','明细重复','汇总与明细不符','分组归属缺失','分组指标与基础量不符','准交执行单数无效','没有有效分母','数据缺失','口径版本不一致','授权范围变化'])
 const safeCode=e=>String(e?.code||e?.message||'').match(/\b(?:DATA_QUERY|CUBE|GEA|AI_GATEWAY|MCP|QUERY|INVALID|SEMANTIC|METRIC|MODEL|MEMBER|ERR)_[A-Z_]{2,52}\b/)?.[0]
 const reason=e=>codes.has(e?.message)?e.message:
  /CUBE_UNAVAILABLE/.test(e?.message)?'Cube 暂不可用':
@@ -20,12 +20,7 @@ const reason=e=>codes.has(e?.message)?e.message:
  /TOO_LARGE|超限/i.test(e?.message)?'单页超限':
  e instanceof SyntaxError?'数据格式异常':safeCode(e)||({TypeError:'字段类型异常',AssertionError:'基础量校验失败',ReferenceError:'程序引用异常'}[e?.name]||'取数或校验失败')
 const measures=['numerator_final','denominator_final','value_final']
-const salesKeys=['region_name','province_name','sales_region']
-const materialKeys=['base_name','category_name','sku_code']
-const equal=(a,b)=>Math.abs(a-b)<=1e-7*Math.max(1,Math.abs(b))
 const statuses={健康:'达标',达标:'达标',预警:'未达',严重:'未达',未达:'未达',未达标:'未达'}
-const stockMetric=k=>k==='60天以上货龄占比'||k==='可发货天数'
-const salesMetric=k=>k==='作废率'||k==='改单率'
 function batchKey(raw){
  if(typeof raw!=='string')return raw
  const parts=/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?$/.exec(raw)
@@ -58,8 +53,9 @@ function national(name,r,range){
  const n=number(r.numerator_final),d=number(r.denominator_final),value=number(r.value_final)
  requireOk(d>0&&(days||n<=d)&&equal(n/d*(days?1:100),value),'全国值校验失败')
  if(detail.value!=null)requireOk(equal(number(detail.value),value),'全国值校验失败')
+ if(name==='准交率')checkOrders(n,d)
  const sample=parse(r.sample??info.sample??detail.sample)
- const pending=r.pending_final??detail.pending
+ const pending=r.pending_final??detail.pending??info.pending
  const partial=!!info.provisional||/仅可判定样本|非全量/.test(String(info.scope))||
    (name!=='准交率'&&!!sample&&sample.known<sample.total)
  const raw=String(r.target??detail.target??'').trim()
@@ -152,16 +148,16 @@ async function collect(day,call,signal,cache=new Map()){
   return item
  }
  async function pages(b,keys,range,partial=false){
-  const dict=b.model===mapModel,cols=dict?keys:[...keys,...measures]
+  const cols=[...keys,...measures]
   requireOk(cols.every(b.has),'模型字段不全')
   const dimensions=keys.map(b.field),rows=[],seen=new Set()
-  let total,hasWarning=false,limit=dict?1000:4000
+  let total,hasWarning=false,limit=4000
   do{
    const q={dimensions,order:dimensions.map(k=>[k,'asc']),limit,offset:rows.length}
-   if(!dict)Object.assign(q,{measures:measures.map(b.field),timeDimensions:[{dimension:b.field('stat_time'),dateRange:range}]})
+   Object.assign(q,{measures:measures.map(b.field),timeDimensions:[{dimension:b.field('stat_time'),dateRange:range}]})
    let part
-   const verify=!dict&&(verifyModels.has(b.model)||!b.has('expected_generation'))
-   try{part=await query(b,b.model+'_groups',q,cols,{partial,pin:!dict&&!verify,fresh:verify})}
+   const verify=verifyModels.has(b.model)||!b.has('expected_generation')
+   try{part=await query(b,b.model+'_groups',q,cols,{partial,pin:!verify,fresh:verify})}
    catch(e){
     signal.throwIfAborted()
     if(limit<=500||reason(e)!=='单页超限')throw e
@@ -189,22 +185,22 @@ async function collect(day,call,signal,cache=new Map()){
  }
  for(const [name,model] of Object.entries(models)){
   const stock=stockMetric(name),range=stock?period.stock:period.orders
-  const m=report.metrics[name]={range,value:null,complete:false,rows:[],dimension:salesMetric(name)?'大区 → 省区 → 销售组':'基地 → 品类 → 物料组'}
+  const m=report.metrics[name]={range,value:null,complete:false,rows:[],dimension:dimension(name)}
   try{
    const b=await inspect(model)
    version??=b.version
    requireOk(b.version&&version===b.version,'口径版本不一致')
    Object.assign(m,await summary(name,b,range,'current'))
+   if(name==='准交率'&&(!Number.isSafeInteger(m.pending)||m.pending>m.denominator-m.numerator)){
+    gaps.push({name,stage:'未准交张数',reason:m.pending==null?'缺少待确认张数':'待确认张数与订单张数不符'})
+    m.pending=null
+   }
   }catch(e){m.reason=fail(name,'全国',e);continue}
  }
  if(!generation||!Object.values(report.metrics).some(m=>m.value!=null)){
   const err=Error('数据缺失')
   err.dailyGaps=gaps
   throw err
- }
- let dict
- if(Object.entries(report.metrics).some(([name,m])=>!salesMetric(name)&&m.value!=null)){
-  try{dict=await pages(await inspect(mapModel),mapFields)}catch(e){fail('物料组','字典',e)}
  }
  for(const [name,m] of Object.entries(report.metrics)){
   if(m.value==null)continue
@@ -215,43 +211,28 @@ async function collect(day,call,signal,cache=new Map()){
    Object.assign(m,{previousRange,previous:previous.value,comparable:!m.sample&&!previous.sample})
   }catch(e){fail(name,'比较期',e)}
   try{
-   requireOk(sales||dict,'物料字典缺失')
-   const data=await pages(b,sales?salesKeys:materialKeys,m.range,stock)
-   let result
-   if(name==='准交率'){
-    const expectedGeneration=b.has('expected_generation')&&!verifyModels.has(b.model)
-    const plan=ontime.plan({day:period.day,generation,data,dict,expectedGeneration})
-    const replies=[]
-    for(const request of plan.queries){
-     const page=await query(b,request.name,request.query,['base_name',...measures],{fresh:!expectedGeneration})
-     replies.push({...request,generation,rows:page.rows,totalRowCount:page.total,hasMorePages:page.more})
+   const data=await pages(b,fields(name),m.range,stock)
+   const result=group({metric:name,data,day:period.day,cadence:'daily'})
+   if(!sales&&name!=='准交率'){
+    requireOk(stock?b.additive!==false:b.additive===true,'分组口径不可加')
+    const sum=k=>data.rows.reduce((s,r)=>s+number(r[k]),0)
+    const diff=sum('denominator_final')-m.denominator
+    requireOk(equal(sum('numerator_final'),m.numerator),'汇总与明细不符')
+    if(!equal(diff+m.denominator,m.denominator)){
+     requireOk(name==='可发货天数','汇总与明细不符')
+     m.demandDifference=diff
+     result.groupSample=true
     }
-    result=ontime.resolve(plan,replies)
-    requireOk(result.complete,'准交去重失败')
-   }else{
-    if(!sales)requireOk(stock?b.additive!==false:b.additive===true,'分组口径不可加')
-    let mismatch=false
-    if(!sales){
-     const sum=k=>data.rows.reduce((s,r)=>s+number(r[k]),0)
-     const diff=sum('denominator_final')-m.denominator
-     requireOk(equal(sum('numerator_final'),m.numerator),'汇总与明细不符')
-     mismatch=!equal(diff+m.denominator,m.denominator)
-     requireOk(!mismatch||name==='可发货天数','汇总与明细不符')
-     if(mismatch)m.demandDifference=diff
-    }
-    result=group({metric:name,data,dict,additive:b.additive,allowMappedSample:stock,day:period.day,cadence:'daily'})
-    if(stock)result.groupSample=!!(result.audit.missing||data.hasWarning||mismatch)
-    if(!result.complete)throw Error('数据缺失')
    }
    Object.assign(m,result)
-  }catch(e){m.reason=fail(name,'分组',e)}
+  }catch(e){m.reason=fail(name,dimension(name)+'分组',e)}
  }
  for(const [name,m] of Object.entries(report.metrics)){
   const b=bindings.get(models[name])
   if(m.value==null||b.has('expected_generation')&&!verifyModels.has(b.model))continue
   try{
    const after=await summary(name,b,m.range,'verify')
-   requireOk(after.numerator===m.numerator&&after.denominator===m.denominator,'数据批次不一致')
+   requireOk(after.numerator===m.numerator&&after.denominator===m.denominator&&(name!=='准交率'||m.pending==null||after.pending===m.pending),'数据批次不一致')
   }catch(e){
    m.complete=false;m.rows=[];m.previous=null;m.comparable=false;m.value=null;m.reason=fail(name,'批次复核',e)
    cache.clear()
