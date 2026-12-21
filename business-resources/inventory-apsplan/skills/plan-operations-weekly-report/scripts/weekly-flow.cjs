@@ -50,7 +50,7 @@ function request({ start, end, weeksAgo, rulesJson }, now = Date.now()) {
   return { start, end, rules }
 }
 
-function audit({ records, ranges, cutoff }) {
+function audit({ records, ranges, cutoff, latestGeneration }) {
   if (records.length !== models.size || new Set(records.map(r => r.metric)).size !== models.size) throw Error('周报指标重复或遗漏')
   const generations = new Set()
   const coverage = []
@@ -64,7 +64,7 @@ function audit({ records, ranges, cutoff }) {
     const scopes = ['全国', '基地', '应责总监', '品类']
     if (regionalMetrics.includes(metric)) scopes.push('大区', '大区省区')
     for (const scope of scopes) {
-      const names = scope.startsWith('大区') ? ['month', 'week'] : periods(metric, scope)
+      const names = periods(metric, scope)
       for (const name of names) {
         if (!ranges[name]) continue
         const rows = Object.values(values[scope]?.[name] || {})
@@ -94,7 +94,7 @@ function audit({ records, ranges, cutoff }) {
   }
   if (generations.size > 1) throw Error('跨指标数据批次不一致，已阻止合并交付')
   if (!valid) throw Error('全部当期窗口均无有效数据，未生成空报告')
-  return { generation: [...generations][0], cutoff, limited: coverage.some(c => c.notes > 0), coverage }
+  return { generation: [...generations][0], cutoff, latestGeneration, limited: coverage.some(c => c.notes > 0), coverage }
 }
 
 function evidence({ records, rules }) {
@@ -119,7 +119,7 @@ function evidence({ records, rules }) {
           threshold: rule?.healthyValue, target: rule && rule.healthyOp + format(metric, rule.healthyValue),
           reference, trend: trend(metric, value, previous) || undefined,
           previousStatus: Number.isFinite(previous) && rule ? status(previous, rule) : undefined,
-          month: format(metric, series.month?.[key]), ...record.stock?.[scope]?.week?.[key] })
+          month: format(metric, series.month?.[key]), ...record.orders?.[scope]?.week?.[key], ...record.stock?.[scope]?.week?.[key] })
       }
       facts.push(...candidates.sort(bySeverity).slice(0, scope === '基地' ? 2 : 1).map(f => ({ ...f, metric })))
     }
@@ -159,6 +159,7 @@ function validateAnalysis(text, facts) {
       if (typeof value !== 'string' || !value.trim() || value.length > 160 || /[<>%％\p{N}\p{Cc}]|已确认根因|已完成|已落实|已解决/u.test(value))
         throw Error(item.id + ' ' + key + ' 只写简短分析，不填数字、标记或执行状态')
     }
+    if (new Set(fields.map(key => item[key].replace(/[\s，。！？、]/g, ''))).size !== fields.length) throw Error(item.id + ' 请分开写判断、短期行动、验收依据和长期机制')
     if (fact.scope?.startsWith('大区省区') && /基地|应责总监|所属品类|下钻品类|库存归属/.test(item.judgment))
       throw Error(item.id + ' 区域证据不能推断所属基地、品类、总监或库存归属，仅分析本区域数据')
     if (['基地','应责总监','品类'].includes(fact.scope?.replace(/下钻$/, '')) && /大区|省区|销售组/.test(item.judgment))
@@ -189,7 +190,7 @@ async function deliver(state, { directory, input, save, present, signal, templat
   }
   signal.throwIfAborted()
   await present(path)
-  return { status: 'delivered', path, generation: brief.generation, cutoff: brief.cutoff, week: brief.week, limited: brief.limited || Object.values(artifact.counts).some(c => c.valid < c.total), counts: artifact.counts, coverage: brief.coverage, stats: brief.stats, totals: brief.totals }
+  return { status: 'delivered', path, generation: brief.generation, cutoff: brief.cutoff, latestGeneration: brief.latestGeneration, week: brief.week, limited: brief.limited || Object.values(artifact.counts).some(c => c.valid < c.total), counts: artifact.counts, coverage: brief.coverage, stats: brief.stats, totals: brief.totals }
 }
 
 function createWorkflow() {

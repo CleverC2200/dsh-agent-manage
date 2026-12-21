@@ -38,7 +38,7 @@ function delta(record, scope, period, prior, key) {
 }
 function change(metric, a, b) {
   if (!Number.isFinite(a) || !Number.isFinite(b)) return '—'
-  return (a > b ? '+' : '') + (a - b).toFixed(2) + (metric === '可发货天数' ? ' 天' : ' pct')
+  return (a > b ? '+' : '') + (a - b).toFixed(2) + (metric === '可发货天数' ? ' 天' : ' 个百分点')
 }
 const badge = state => '<span class="status ' + state + '">' + names[state] + '</span>'
 function table(headers, rows, textColumns = 1) {
@@ -49,29 +49,62 @@ function row(cells, attr = '', textColumns = 1) {
   return '<tr' + attr + '>' + cells.map((c, i) => '<td' + (i >= textColumns ? ' class="num"' : '') + '>' + c + '</td>').join('') + '</tr>'
 }
 const amount = value => Number.isFinite(value) ? value.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) : '—'
-function stockText(metric, stock) {
-  if (!isStock(metric) || !stock) return ''
-  const aged = metric === '60天以上货龄占比' ? '<span>超龄 ' + amount(stock?.agedInventory) + ' 件</span>' : ''
-  return '<span class="stock-quantity">' + aged + '<span>现存 ' + amount(stock?.inventory) + ' 件</span></span>'
+function componentText(metric, source = {}) {
+  const { numerator, denominator, inventory, agedInventory } = source
+  const line = (name, value, unit = '件') =>
+    '<span>' + name + ' ' + (Number.isFinite(value) ? amount(value) + ' ' + unit : '—') + '</span>'
+  let text
+  if (isStock(metric)) {
+    text = line('当前库存量', inventory)
+    if (metric === '60天以上货龄占比') text += line('60天以上库存量', agedInventory)
+  } else if (metric === '准交率') {
+    text = line('订单张数', denominator, '张') + line('未准交张数', denominator - numerator, '张')
+  } else {
+    text = line('订单量', denominator)
+    if (metric === '订单满足率') text += line('缺货量（已开订单）', denominator - numerator)
+    else text += line(metric === '作废率' ? '作废量' : '改单量', numerator)
+  }
+  return '<span class="metric-parts">' + text + '</span>'
 }
+function componentsFor(record, scope, period, key) {
+  if (!Number.isFinite(record.values[scope]?.[period]?.[key])) return ''
+  const source = isStock(record.metric) ? record.stock : record.orders
+  return componentText(record.metric, source?.[scope]?.[period]?.[key] ?? {})
+}
+function metricCell(record, scope, period, key, mark, track) {
+  const value = record.values[scope]?.[period]?.[key]
+  const primary = track(measurement(record, scope, period, key))
+  if (!Number.isFinite(value)) return primary
+  const current = primary + mark + componentsFor(record, scope, period, key)
+  if (period === 'week') return current
+  const comparison = (label, prior) => {
+    const result = track(delta(record, scope, period, prior, key), true)
+    if (!record.values[scope]?.[prior] && result === '未查询完成') return ''
+    return '<span class="period-diff">' + label + ' ' + result + '</span>'
+  }
+  const yearly = ['订单满足率','作废率','改单率','可发货天数'].includes(record.metric) || scope === '品类'
+  return current + comparison('月环比', 'prevMonth') + (yearly ? comparison('月同比', 'yearMonth') : '')
+}
+function cardComparisons(record) {
+  const pair = (label, value) => '<div class="delta-row"><span>' + label + '</span><b>' + value + '</b></div>'
+  const diff = (label, current, prior) => pair(label, delta(record, '全国', current, prior, '[]'))
+  return '<div class="delta">' + diff('月环比','month','prevMonth') + diff('月同比','month','yearMonth') +
+    '<div class="week-value">' + pair('本周', measurement(record, '全国', 'week', '[]')) + componentsFor(record, '全国', 'week', '[]') + '</div>' +
+    diff('周环比','week','prevWeek') + diff('周同比','week','yearWeek') + '</div>'
+}
+
 const topLimit = 5
 function rankDrill(ordered) {
-  const seen = new Map()
-  for (const [priority, item] of ordered.entries()) {
-    item.priority = priority
-    const rank = (seen.get(item.metric) || 0) + 1
-    seen.set(item.metric, rank)
-    item.inMetricTop = rank <= topLimit
-  }
+  for (const [priority, item] of ordered.entries()) item.priority = priority
 }
 function childTable(scope, items) {
   const regional = scope === '大区省区'
-  const headers = [regional ? '销售组' : scope === '品类' ? '基地' : '品类', '指标', '实际值', '目标', '风险状态']
+  const headers = [regional ? '销售组' : scope === '品类' ? '基地' : '品类', '指标', '实际值', '指标组成', '目标', '风险状态']
   if (regional) headers.splice(1,0,'所属省区')
-  const primary = items.slice(0, topLimit)
-  const extra = items.slice(topLimit).filter(item => item.inMetricTop)
-  const hasStock = [...primary, ...extra].some(item => isStock(item.metric))
-  if (hasStock) headers.splice(headers.indexOf('目标'), 0, '库存数量')
+  const metrics = [...new Set(items.map(item => item.metric))]
+  const groups = metrics.map(metric => items.filter(item => item.metric === metric).sort(bySeverity).slice(0, topLimit))
+  const primary = groups[0]
+  const extra = groups.slice(1).flat()
   function renderItem(item) {
     const goal = esc(item.target || '—') + (item.reference ? '（参考' + esc(item.reference) + '）' : '')
     const label = (item.reference ? '筛查' : '') + names[item.status]
@@ -80,7 +113,7 @@ function childTable(scope, items) {
     if (regional) cells.push(esc(item.parent))
     const note = item.mismatch ? '（回算待核）' : item.calculated ? '（回算）' : ''
     cells.push(esc(item.metric), format(item.metric, item.value) + note)
-    if (hasStock) cells.push(stockText(item.metric, item) || '—')
+    cells.push(componentText(item.metric, item))
     cells.push(goal)
     cells.push(label)
     const priority = item.priority == null ? '' : ' data-priority="' + item.priority + '"'
@@ -88,7 +121,7 @@ function childTable(scope, items) {
   }
   const counts = {}
   for (const item of items) counts[item.metric] = (counts[item.metric] || 0) + 1
-  const meta = items.length > topLimit ? ' data-total="' + items.length + '" data-counts="' + esc(JSON.stringify(counts)) + '"' : ''
+  const meta = items.length > topLimit || metrics.length > 1 ? ' data-total="' + items.length + '" data-counts="' + esc(JSON.stringify(counts)) + '"' : ''
   const main = table(headers, primary.map(renderItem), headers.length).replace('<table>', '<table' + meta + '>')
   const candidates = extra.length ? '<template class="metric-candidates">' + table(headers, extra.map(renderItem), headers.length) + '</template>' : ''
   return '<template class="child-exceptions">' + main + candidates + '</template>'
@@ -112,10 +145,10 @@ function drill(scope, period, records) {
   return groups
 }
 const plans = {
-  作废率: { evidence: '订单作废时间、原因码和原始需求', action: '按作废原因归类，逐笔核对重复下单与需求取消记录', owner: '销售运营', mechanism: '每周复盘高频作废原因，跟踪同类订单是否复发', check: '作废原因清单和原始订单', pair: '改单率' },
-  改单率: { evidence: '变更前后的订单版本、时间和审批记录', action: '区分数量、交期和品项变更，优先复核多次修改的订单', owner: '销售运营、计划管理', mechanism: '记录每次变更的原因和审批人，按周复盘重复改单', check: '变更明细及重复改单清单', pair: '作废率' },
+  作废率: { evidence: '订单作废时间、原因码和原始需求', action: '按作废原因归类，逐笔核对重复下单与需求取消记录', owner: '销售运营', mechanism: '每周汇总作废原因，重复作废的客户在下单前由销售复核需求，次周检查复发记录', check: '作废原因清单和原始订单', pair: '改单率' },
+  改单率: { evidence: '变更前后的订单版本、时间和审批记录', action: '区分数量、交期和品项变更，优先复核多次修改的订单', owner: '销售运营、计划管理', mechanism: '对重复改单设置复核环节，由销售和计划共同确认变更原因，每周检查重复改单量', check: '变更明细及重复改单清单', pair: '作废率' },
   订单满足率: { evidence: '未满足订单行、可用库存和预计到货日期', action: '将未满足量逐项匹配可用库存、生产入库和调拨到货计划', owner: '计划管理、供应协调', mechanism: '按需求日期滚动核对供给缺口，提前标记无法按期补足的订单', check: '未满足量清单及补货日期', pair: '准交率' },
-  准交率: { evidence: '执行单承诺日期、出库和签收时间', action: '按执行单核对承诺与实际交付时间，标出延误发生的环节', owner: '交付管理、物流', mechanism: '逐周跟踪备货、出库和运输各环节的延期记录', check: '延期执行单与交付凭证', pair: '订单满足率' },
+  准交率: { evidence: '执行单承诺日期、出库和签收时间', action: '按执行单核对承诺与实际交付时间，标出延误发生的环节', owner: '交付管理、物流', mechanism: '在承诺交期前检查备货和在途节点，预计延期时通知物流协调，每周复盘延期执行单', check: '延期执行单与交付凭证', pair: '订单满足率' },
   '60天以上货龄占比': { evidence: '库存批次、剩余效期和渠道可售范围', action: '按批次列出超龄库存，优先核对近期需求和可调拨数量', owner: '库存管理、销售运营', mechanism: '按剩余效期分层跟踪超龄库存，每周核销实际去化量', check: '超龄批次清单及去化件数', pair: '可发货天数' },
   可发货天数: { evidence: '现存件数、日均计划需求和待入库数量', action: '对照需求计划复核库存覆盖天数，评估调整补货节奏的空间', owner: '计划管理、库存管理', mechanism: '定期联查库存覆盖天数和货龄，跟踪补货调整后的库存变化', check: '需求版本和调整前后的库存件数', pair: '60天以上货龄占比' }
 }
@@ -148,12 +181,10 @@ function observation(record, scope, period, key, label, rule, reference) {
   const { metric, values, stock } = record
   const series = values[scope]
   const value = series[period]?.[key]
-  const previous = series[period === 'week' ? 'prevWeek' : 'prevMonth']?.[key]
   const state = status(value, rule)
-  const repeated = period === 'week' && state === 'severe' && status(previous, rule) === 'severe'
   const line = metric + ' ' + format(metric, value)
-  const comparison = line + (reference ? '（参考' + esc(reference) + ' ' : '（目标 ') + target(metric, rule) + '）' + (repeated ? '，连续两周严重' : '')
-  return { metric, key, label, line, comparison, text: label + ' · ' + comparison, status: state, value, threshold: rule.healthyValue, stock: stock?.[scope]?.[period]?.[key], reference, previous }
+  const comparison = line + (reference ? '（参考' + esc(reference) + ' ' : '（目标 ') + target(metric, rule) + '）'
+  return { metric, key, label, line, comparison, text: label + ' · ' + comparison, status: state, value, threshold: rule.healthyValue, stock: stock?.[scope]?.[period]?.[key], reference }
 }
 function highlights(findings, changes, fallback, review, managed) {
   const focus = findings[0] || fallback
@@ -194,8 +225,7 @@ function issueCards(heading, scope, findings, records, analysis) {
     const review = analysis?.find(a => a.fact.scope === scope && esc(a.fact.object) === first.label && items.some(it => it.metric === a.fact.metric))
     const plan = plans[first.metric]
     const pair = records.find(r => r.metric === plan.pair)?.values[scope]?.week?.[first.key]
-    const move = trend(first.metric, first.value, first.previous)
-    const check = [move ? first.metric + '较上周' + move : '', Number.isFinite(pair) ? '同期' + plan.pair + ' ' + format(plan.pair, pair) : '']
+    const check = Number.isFinite(pair) ? ['同期' + plan.pair + ' ' + format(plan.pair, pair)] : []
     const inventory = items.find(f => Number.isFinite(f.stock?.inventory))?.stock
     if (inventory) check.push('现存 ' + amount(inventory.inventory) + ' 件' + (Number.isFinite(inventory.agedInventory) ? '，其中超龄 ' + amount(inventory.agedInventory) + ' 件' : ''))
     const rows = [
@@ -203,8 +233,8 @@ function issueCards(heading, scope, findings, records, analysis) {
       ['同期对照', check.filter(Boolean).join('，')],
       ['分析判断', review && esc(review.judgment)],
       ['原因核查', '核对' + plan.evidence + '。'],
-      [analysis && !review ? '常规核查建议' : '改善建议', review ? esc(review.action) : items.slice(0, 2).map(it => plans[it.metric].action + '。').join('')],
-      [analysis && !review ? '机制参考' : '长期规划', review ? esc(review.mechanism) : plan.mechanism + '。'],
+      [analysis && !review ? '常规核查建议' : '短期行动', review ? esc(review.action) : items.slice(0, 2).map(it => plans[it.metric].action + '。').join('')],
+      [analysis && !review ? '机制参考' : '长期机制', review ? esc(review.mechanism) : plan.mechanism + '。'],
       ['验收依据', review ? esc(review.verify) : plan.check]
     ].filter(([,text]) => text)
     const name = first.label + (scope === '基地' && !first.label.endsWith('基地') ? '基地' : '')
@@ -238,21 +268,12 @@ function dimension(scope, period, records, rules, focus, track) {
   const columns = director ? 2 : 1
   const headings = director ? [scope, '对应基地'] : [scope]
   const month = period === 'month'
-  const prev = month ? 'prevMonth' : 'prevWeek'
-  const prior = month ? 'yearMonth' : 'yearWeek'
   const groups = drill(scope, period, records)
   const members = new Set(groups.keys())
   const sources = records.filter(r => r.values[scope])
-  const comparisons = new Set(), priorPeriods = new Set()
   for (const source of sources) {
-    const metric = source.metric
     for (const key of Object.keys(source.values[scope][period] || {})) members.add(key)
-    headings.push(metric)
-    if (source.values[scope][prev]) {headings.push('环比'); priorPeriods.add(metric)}
-    if (source.values[scope][prior] && (metric === '订单满足率' || (month && (metric === '可发货天数' || scope === '品类')))) {
-      comparisons.add(metric)
-      headings.push('同比')
-    }
+    headings.push(source.metric)
   }
   if (!members.size) return '<p class="footnote">本期无可用分组数据，详见末章数据缺口。</p>'
   const rows = []
@@ -267,8 +288,8 @@ function dimension(scope, period, records, rules, focus, track) {
     for (const record of sources) {
       const { metric, values, stock } = record
       const series = values[scope]
-      const value = series[period]?.[key],
-        priorValue = series[prev]?.[key]
+      const value = series[period]?.[key]
+      const priorValue = month ? series.prevMonth?.[key] : undefined
       const policy = rules[metric]
       const official = parentRule(policy, scope, labels[0])
       const reference = !official && ['作废率', '改单率'].includes(metric) && policy?.全国
@@ -281,9 +302,7 @@ function dimension(scope, period, records, rules, focus, track) {
       }
       if (metric === '订单满足率' && Number.isFinite(value) && Number.isFinite(priorValue)) changes.push({ label: esc(labels.join(' / ')), diff: value - priorValue })
       const mark = flagged ? ' ' + (reference ? '筛查' : '') + badge(state) : ''
-      cells.push(track(measurement(record, scope, period, key)) + mark + (Number.isFinite(value) ? stockText(metric, stock?.[scope]?.[period]?.[key]) : ''))
-      if(priorPeriods.has(metric)) cells.push(track(delta(record, scope, period, prev, key), true))
-      if (comparisons.has(metric)) cells.push(track(delta(record, scope, period, prior, key), true))
+      cells.push(metricCell(record, scope, period, key, mark, track))
     }
     rows.push(row(cells, risk ? ' data-status-row="' + risk + '"' : '', columns))
   }
@@ -348,7 +367,7 @@ function regionalTable(period, records, rules, focus, track) {
         const bad = ['severe', 'warning'].includes(state)
         if (!total && bad) findings.push(observation(record, '大区省区', period, id, esc(region + ' / ' + province), rule, reference))
         if (bad && (!risk || state === 'severe')) risk = state
-        cells.push(track(measurement(record, total ? '大区' : '大区省区', period, id, metric)) + (bad ? ' ' + badge(state) : ''))
+        cells.push(record ? metricCell(record, total ? '大区' : '大区省区', period, id, bad ? ' ' + (reference ? '筛查' : '') + badge(state) : '', track) : track('未查询完成'))
       }
       flagged ||= !!risk || items.length > 0
       const available = series.filter(r => Number.isFinite(r?.values.大区省区?.[period]?.[id]))
@@ -381,7 +400,7 @@ function managementReview(selected) {
       fact.previousStatus && '按本周' + (fact.reference ? '筛查线' : '目标') + '对照，上一周' + names[fact.previousStatus] + '、本周' + names[fact.status],
       Number.isFinite(fact.inventory) && '现存 ' + amount(fact.inventory) + ' 件',
       Number.isFinite(fact.agedInventory) && '超龄 ' + amount(fact.agedInventory) + ' 件'].filter(Boolean)
-    const fields = [['指标对照', facts.join('，')], ['分析判断', judgment], ['改善建议', action], ['验收依据', verify], ['长期规划', mechanism]]
+    const fields = [['指标对照', facts.join('，')], ['建议协同', plans[fact.metric]?.owner], ['分析判断', judgment], ['短期行动', action], ['验收依据', verify], ['长期机制', mechanism]]
     return '<article class="issue" data-status="' + fact.status + '"><div class="issue-header"><div><div class="issue-title">' + esc(name) +
       '</div><div class="issue-metric">' + esc(fact.metric + ' ' + fact.week) + '</div></div>' + badge(fact.status) +
       '</div><dl>' + fields.filter(([,v]) => v).map(([k,v]) => '<dt>' + k + '</dt><dd>' + esc(v) + '</dd>').join('') +
@@ -405,7 +424,7 @@ function renderReport({ ranges, records: inputRecords, rules, template, analysis
   track.managed = Boolean(analysis)
   const records = inputRecords.map(r => ({ details: [], ...r })).sort(byMetric)
   const period = ranges.week.join(' 至 ')
-  const title = '计划管理周报 · 单层下钻版 · ' + period
+  const title = '计划管理周报 · ' + period
   const versions = [...new Set(records.flatMap(r => [r.version, r.coverage?.week?.generation]).filter(Boolean))]
   const meta = ['月累计 ' + ranges.month.join(' 至 '), '统计截止 ' + ranges.week[1], '上海时间', 'GEA · ' + (versions.join(' / ') || 'Cube')]
   if (quality?.cutoff) meta.push('原批次已切换，查询止于' + quality.cutoff)
@@ -424,7 +443,7 @@ function renderReport({ ranges, records: inputRecords, rules, template, analysis
     risk = [],
     unknown = []
   for (const record of records) {
-    const { metric, values, details, stock } = record
+    const { metric, values, details } = record
     const get = period => values.全国?.[period]?.['[]']
     const rule = rules[metric]?.全国
     const m = get('month'),
@@ -434,6 +453,8 @@ function renderReport({ ranges, records: inputRecords, rules, template, analysis
     if (weekly === 'healthy') healthy.push(metric + ' ' + format(metric, w))
     else if (['severe', 'warning'].includes(weekly)) risk.push(metric + ' ' + format(metric, w) + '（' + names[weekly] + '）')
     else unknown.push(metric + ' ' + names[weekly])
+    const sample = record.coverage?.week?.sample
+    const limited = sample?.known < sample?.total
     const links = ['month', 'week'].map(period => {
       const has = scope => details.some(d => d.name === period && d.scope === scope && d.exceptions.length)
       const id = has('品类') ? 'category' : has('基地') ? 'base' : has('应责总监') ? 'director' : has('大区省区') ? 'region' : ''
@@ -460,31 +481,29 @@ function renderReport({ ranges, records: inputRecords, rules, template, analysis
         '</div>' +
         '<div class="kpi-value">' +
         measurement(record, '全国', 'month', '[]') +
-        '</div><div class="kpi-target">目标 ' +
+        '</div>' + componentsFor(record, '全国', 'month', '[]') +
+        '<div class="kpi-target">目标 ' +
         target(metric, rule) +
         '</div>' +
-        '<div class="delta"><div class="delta-row"><span>月环比</span><b>' +
-        delta(record, '全国', 'month', 'prevMonth', '[]') +
-        '</b></div>' +
-        '<div class="delta-row"><span>本周</span><b>' +
-        measurement(record, '全国', 'week', '[]') +
-        '</b></div></div>' +
+        cardComparisons(record) +
+        (limited ? '<div class="sample-note">本周可判定样本 ' + amount(sample.known) + ' / ' + amount(sample.total) + '</div>' : '') +
         '<div class="local-risk">' + links + '</div>' +
         '</article>'
     )
     rows.push(
       row([
         metric,
-        track(measurement(record, '全国', 'month', '[]')) + stockText(metric, stock?.全国?.month?.['[]']),
+        track(measurement(record, '全国', 'month', '[]')) + componentsFor(record, '全国', 'month', '[]'),
         track(delta(record, '全国', 'month', 'prevMonth', '[]'), true),
         track(delta(record, '全国', 'month', 'yearMonth', '[]'), true),
-        track(measurement(record, '全国', 'week', '[]')) + stockText(metric, stock?.全国?.week?.['[]']),
+        track(measurement(record, '全国', 'week', '[]')) + componentsFor(record, '全国', 'week', '[]'),
         track(delta(record, '全国', 'week', 'prevWeek', '[]'), true),
         track(delta(record, '全国', 'week', 'yearWeek', '[]'), true),
         badge(weekly)
       ])
     )
   }
+  html = html.replace('以指标达成、责任对象、问题证据与改善闭环为主线的管理例会视图', '从全国指标查看各维度异常，核对本周风险、短期行动与长期机制。')
   const filters = html.match(/<div class="filters"[^>]*>[\s\S]*?<\/div>/)[0]
   const tasks = [], localTasks = []
   section(
@@ -493,7 +512,7 @@ function renderReport({ ranges, records: inputRecords, rules, template, analysis
     filters +
       '<div class="kpis">' +
       cards.join('') +
-      '</div><div id="metric-focus" hidden></div><p class="footnote">异常明细按严重程度、相对偏差排序，每次展开仅展示 TOP 5。指标卡按所选指标和维度独立排名，仅统计已核实分组。基地与品类使用同一组交叉数据，两种查看方向各自排序。周环比对照期为 ' + esc(ranges.prevWeek.join(' 至 ')) + '。未取到的整列比较期不展示。作废率、改单率无局部目标时参考全国分档，仅作筛查。货龄按超龄件数与现库存件数的比值判级，使用未舍入值。</p><h3>本期结论摘要</h3>' +
+      '</div><div id="metric-focus" hidden></div><p class="footnote">各项订单量按对应指标的统计范围取数。组成数量标“—”表示缺失或未通过校验。展开明细后可切换指标，每项按严重程度、相对偏差取 TOP 5。指标卡按所选指标和维度独立排名，仅统计已核实分组。基地与品类使用同一组交叉数据，两种查看方向各自排序。周环比对照期为 ' + esc(ranges.prevWeek.join(' 至 ')) + '。维度表未查完的比较列省略，详见第六章。比率变化用百分点，天数用天。作废率、改单率无局部目标时参考全国分档，仅作筛查。货龄按超龄件数与现库存件数的比值判级，使用未舍入值。</p><h3>本期结论摘要</h3>' +
       overviewCards(healthy, risk, unknown, records) +
       (analysis?.length ? grid(analysis.slice(0, 3).map(({fact, judgment}) => summaryCard(esc(fact.object + ' · ' + fact.metric + ' ' + fact.week), esc([fact.trend && '周环比' + fact.trend, judgment].filter(Boolean).join('。'))))) : '') +
       '<div class="table-wrap">' +
@@ -509,7 +528,7 @@ function renderReport({ ranges, records: inputRecords, rules, template, analysis
     const hint = scope === '品类' ? '展开查看该品类在哪些基地出现异常。' : scope === '应责总监' ? '按应责总监及对应基地查看异常品类。' : '展开查看该基地的异常品类。'
     section(
       id,
-      hint + '每行最多展示五项，按严重程度和相对偏差排序。标注参考的阈值仅用于筛查。',
+      hint + '切换指标查看各自的前五项异常，按严重程度和相对偏差排序。标注参考的阈值仅用于筛查。',
       '<h3 id="' + id + '-month">' +
         i +
         '.1 ' +
@@ -527,7 +546,7 @@ function renderReport({ ranges, records: inputRecords, rules, template, analysis
     tasks.push(...focus.items)
   }
   const areas = { items: [], locals: localTasks, analysis }
-  section('region', '大区合计和省区均直接展开至销售组。每行最多展示五项已核实异常，覆盖限制见各表下方。',
+  section('region', '大区合计和省区均直接展开至销售组。每个指标最多展示五项已核实异常，覆盖限制见各表下方。',
     '<p class="footnote">各大区合计独立取数。作废率、改单率无区域目标时参考全国分档。销售组按客户与区域唯一匹配。同一销售组可从大区或省区查看，异常条数不可相加。“尚未核全”表示部分分组缺失或查询尚未完成。</p>' +
     '<h3 id="region-month">5.1 大区、省区月累计达成</h3>' + regionalTable('month', records, rules, undefined, track) +
     '<h3 id="region-week">5.2 大区、省区本周达成</h3>' + regionalTable('week', records, rules, areas, track))

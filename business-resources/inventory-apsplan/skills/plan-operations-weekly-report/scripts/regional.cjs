@@ -1,6 +1,6 @@
 'use strict'
 
-const { models, numeric, evaluate, validDate, bySeverity, checkRule } = require('./query-exceptions.cjs')
+const { models, numeric, orderQuantities, evaluate, validDate, bySeverity, checkRule } = require('./query-exceptions.cjs')
 const { fetchRows, loadMapping } = require('./material-groups.cjs')
 const regionalMetrics = ['作废率', '改单率', '订单满足率', '准交率']
 const sales = metric => regionalMetrics.slice(0, 2).includes(metric)
@@ -79,10 +79,11 @@ async function collectRegional(args, call, signal = new AbortController().signal
     if (!result.gaps.includes(reason)) result.gaps.push(reason)
   }
   const { rule, reference } = regionalRule(metric, policy, leaf)
-  const accept = (region, province, code, name, value) => {
+  const accept = (region, province, code, name, value, n, d) => {
     if (![region, province, name].every(valid) || value === null || value < 0 || value > 100) return gap(leaf + '归属或数值不完整')
     result.examined++
-    const item = evaluate(metric, rule, reference, { region, parent: province, child: name, code, leaf, value })
+    const pair = args.includeQuantities ? orderQuantities(metric, n, d, value) : undefined
+    const item = evaluate(metric, rule, reference, { region, parent: province, child: name, code, leaf, value, ...pair })
     if (item) result.exceptions.push(item)
   }
   try {
@@ -98,8 +99,12 @@ async function collectRegional(args, call, signal = new AbortController().signal
     if (has(direct)) {
       const coded = bySalesGroup && has('sales_group_code')
       const dims = coded ? [...org, direct, 'sales_group_code'] : [...org, direct]
-      for (const [region, province, name, fourth, fifth] of await fetch(dims, ['value_final']))
-        accept(text(region), text(province), coded ? text(fourth) : '', text(name), numeric(coded ? fifth : fourth))
+      const measures = args.includeQuantities && amounts.every(has) ? ['value_final', 'numerator_final', 'denominator_final'] : ['value_final']
+      for (const row of await fetch(dims, measures)) {
+        const [region, province, name, code] = row
+        const [value, n, d] = row.slice(dims.length).map(numeric)
+        accept(text(region), text(province), coded ? text(code) : '', text(name), value, n, d)
+      }
     } else {
       const ontime = metric === '准交率'
       if (bySalesGroup && ontime) throw Error('未发布销售组执行单去重值，不能累加客户准交率')
@@ -159,7 +164,7 @@ async function collectRegional(args, call, signal = new AbortController().signal
           gap(leaf + '基础量无效或分母为零，已排除')
           continue
         }
-        if (!ontime) accept(region, province, code, name, n * 100 / d)
+        if (!ontime) accept(region, province, code, name, n * 100 / d, n, d)
         else if (!item.hasLate) accept(region, province, code, name, 100)
         else {
           const resolved = exactOrHealthy(item, rule)
