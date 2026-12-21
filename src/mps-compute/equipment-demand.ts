@@ -1,3 +1,4 @@
+import { allocateSeriesDays } from './series-days.ts'
 import { transferSupplyPaths, type MpsPlanInput } from './plan.ts'
 
 type Quantity = number | null
@@ -7,11 +8,12 @@ type Product = {
   code: string
   demand: Quantity
   demandTons: Quantity
+  series: string
   resourceIds: string[]
   odm: boolean
 }
-type Line = { resourceId: string; base: string; capacity: Quantity }
-type Series = { resourceId: string; products: { code: string }[]; capacityPieces: Quantity }
+type Line = { resourceId: string; base: string; days: Quantity; dailyTons: Quantity; capacity: Quantity }
+type Series = { resourceId: string; series: string; dailyPieces: Quantity; days: Quantity; products: { code: string }[]; capacityPieces: Quantity }
 
 function divideCapacity(capacity: Quantity, demands: Quantity[]) {
   if (capacity === null || !demands.length) return demands.map(() => null)
@@ -55,7 +57,7 @@ export function allocateEquipmentDemand(month: string, products: Product[], line
       const load = loads.get(resourceId)!
       const share = 1 / ids.length
       load.tons += (row.demandTons ?? 0) * share
-      return { row, resourceId, load, share, capacity: null as Quantity, capacityPieces: null as Quantity }
+      return { row, resourceId, load, share, capacity: null as Quantity, seriesTons: null as Quantity, capacityPieces: null as Quantity }
     })
   })
   const byProduct = Map.groupBy(assignments, a => a.row)
@@ -79,7 +81,7 @@ export function allocateEquipmentDemand(month: string, products: Product[], line
     }
   }
   type Assignment = (typeof assignments)[number]
-  function distribute(entries: Assignment[], capacity: Quantity, metric: 'demand' | 'demandTons', output: 'capacity' | 'capacityPieces') {
+  function distribute(entries: Assignment[], capacity: Quantity, metric: 'demand' | 'demandTons', output: 'capacity' | 'capacityPieces' | 'seriesTons') {
     const groups = [...Map.groupBy(entries, a => a.row.category).values()]
     const needs = groups.map(group => group.map(a => (a.row[metric] === null ? null : a.row[metric] * a.share)))
     const capacities = divideCapacity(
@@ -95,26 +97,39 @@ export function allocateEquipmentDemand(month: string, products: Product[], line
   }
   const seriesByLine = Map.groupBy(series, row => row.resourceId)
   for (const [id, entries] of byLine) {
-    distribute(entries, loads.get(id)!.line.capacity, 'demandTons', 'capacity')
+    const line = loads.get(id)!.line
     const sources = seriesByLine.get(id) ?? []
-    const covered = new Set<Assignment>()
-    for (const source of sources) {
-      const codes = new Set(source.products.map(row => row.code))
-      const members = entries.filter(a => codes.has(a.row.code))
-      const previous = members.map(a => a.capacityPieces)
+    const byCode = Map.groupBy(
+      sources.flatMap(source => source.products.map(product => ({ code: product.code, source }))),
+      item => item.code
+    )
+    const bySource = Map.groupBy(entries, ({ row }) => {
+      const matches = byCode.get(row.code) ?? []
+      return matches.length === 1 ? matches[0].source : matches.find(item => item.source.series === row.series)?.source
+    })
+    const demands = sources.map(source => {
+      const members = bySource.get(source) ?? []
+      const demand = members.reduce<Quantity>((sum, { row, share }) => (sum === null || row.demand === null ? null : sum + row.demand * share), 0)
+      return { ...source, demand, members }
+    })
+    const days = allocateSeriesDays(line.dailyTons === 0 ? 0 : line.days, demands)
+    sources.forEach((source, index) => {
+      source.days = days[index]
+      source.capacityPieces = source.days !== null && source.dailyPieces !== null ? source.days * source.dailyPieces : null
+      const members = demands[index].members
+      const tons = source.days !== null && line.dailyTons !== null ? source.days * line.dailyTons : null
+      distribute(members, tons, 'demandTons', 'seriesTons')
       distribute(members, source.capacityPieces, 'demand', 'capacityPieces')
-      members.forEach((a, i) => {
-        if (covered.has(a)) a.capacityPieces = a.capacityPieces === null || previous[i] === null ? null : a.capacityPieces + previous[i]
-        covered.add(a)
-      })
-    }
+    })
+    distribute(entries, line.capacity, 'demandTons', 'capacity')
   }
   return products.map(row =>
-    (byProduct.get(row) ?? []).map(({ resourceId, share, capacity, capacityPieces, load }) => ({
+    (byProduct.get(row) ?? []).map(({ resourceId, share, capacity, capacityPieces, seriesTons, load }) => ({
       resourceId,
       share,
       capacity,
       capacityPieces,
+      seriesTons,
       transfer: load.line.base !== row.base
     }))
   )

@@ -219,9 +219,7 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
         })
     return series.map(source => {
       const products = eligible.filter(row => source.codes.includes(row.code))
-      const days = line.days === null ? null : line.days / series.length
       const dailyPieces = line.dailyTons === 0 ? 0 : source.dailyPieces
-      const capacityPieces = days !== null && dailyPieces !== null ? days * dailyPieces : null
       return {
         month: line.month,
         base: line.base,
@@ -231,9 +229,9 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
         series: source.name,
         categories: [...new Set(products.map(row => row.category))],
         products: products.map(row => ({ base: row.base, code: row.code, name: row.name, category: row.category })),
-        days,
+        days: null as number | null,
         dailyPieces,
-        capacityPieces
+        capacityPieces: null as number | null
       }
     })
   })
@@ -431,6 +429,7 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
     productDetails,
     allocations,
     tunnelSeries,
+    seriesDayStep: 0.5,
     hierarchyIssues,
     referenceMonth,
     fiscalMonths,
@@ -530,8 +529,11 @@ export function selectCapacityScope(
       }
     }
     return [...bySeries].map(([source, items]) => {
-      const values = metrics(items)
-      const capacityPieces = scope.category ? values.capacityPieces : source.capacityPieces
+      const values = metrics(items, {
+        capacity: sum(items.map(item => item.seriesTons)).value,
+        capacityPieces: scope.category ? sum(items.map(item => item.capacityPieces)).value : source.capacityPieces
+      })
+      const capacityPieces = values.capacityPieces
       const demandPieces = values.demandPieces.value
       return {
         ...source,

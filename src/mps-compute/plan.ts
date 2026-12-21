@@ -3,6 +3,7 @@ import { resolveMpsRules, ruleProductionDays, ruleStopsResource, ruleApplies } f
 import { jointAllocate } from './joint-allocation.ts'
 
 export interface MpsPlanInput extends MpsWorkflowInput {
+  estimatedClosing?: { draftId: string; month: string; rows: { base: string; code: string; quantity: number }[] }
   tunnelSeries?: { resourceId: string; series: string; dailyPieces: number | null; codes: string[] }[]
   planCandidates?: { base: string; code: string; resourceId: string; month?: string }[]
   transferProducts?: { base: string; code: string }[]
@@ -21,6 +22,7 @@ export interface MpsPlannedRow extends Omit<MpsWorkflowRow, 'evaluation'> {
   fulfillment: number | null
   unfulfilled: number | null
   fulfilledDemand: number | null
+  estimatedOpeningFrom?: string
   closingInventory: number | null
   transferIn: number | null
   transferOut: number | null
@@ -29,6 +31,7 @@ export interface MpsPlannedRow extends Omit<MpsWorkflowRow, 'evaluation'> {
   candidateResources: string[]
 }
 const finite = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER
+const missingLine = '无有效产线承接关系或生产日历'
 const rowKey = (base: string, code: string) => JSON.stringify([base, code])
 type TransferRoute = NonNullable<MpsPlanInput['transferRoutes']>[number]
 export function transferSupplyPaths(routes: TransferRoute[], month: string, code: string, destination: string) {
@@ -163,6 +166,9 @@ export function solveMpsPlan(input: MpsPlanInput) {
     quantity: number
     tons: number | null
   }[] = []
+  const forecast = input.estimatedClosing
+  const estimates = Map.groupBy(forecast && forecast.draftId === input.context.id && forecast.month === input.context.month ? forecast.rows : [], row => rowKey(row.base, row.code))
+  const initialCandidates = new Set(candidates.filter(row => !row.month || row.month === input.context.month).map(row => rowKey(row.base, row.code)))
   const previous = new Map<string, MpsPlannedRow>()
   for (const month of reference.months.slice(0, 3)) {
     const monthRows = rows.filter(row => row.month === month)
@@ -222,7 +228,25 @@ export function solveMpsPlan(input: MpsPlanInput) {
     const odmOptions = new Map<string, { supplierId: string; base: string; path: TransferRoute[]; weight: number | null }>()
     for (const row of monthRows) {
       if (month !== input.context.month) {
-        row.rawOpeningInventory = previous.get(rowKey(row.base, row.code))?.closingInventory ?? null
+        const key = rowKey(row.base, row.code)
+        const prior = previous.get(key)
+        const estimate = estimates.get(key)
+        row.rawOpeningInventory = prior?.closingInventory ?? null
+        if (
+          prior?.month === input.context.month &&
+          month === reference.months[1] &&
+          prior.closingInventory === null &&
+          prior.planMissing.length === 1 &&
+          prior.planMissing[0] === missingLine &&
+          !initialCandidates.has(key) &&
+          !prior.inventoryIssues.length &&
+          estimate?.length === 1 &&
+          finite(estimate[0].quantity) &&
+          estimate[0].quantity >= 0
+        ) {
+          row.rawOpeningInventory = estimate[0].quantity
+          row.estimatedOpeningFrom = prior.month
+        }
         row.openingInventory = row.rawOpeningInventory === null ? null : Math.max(0, row.rawOpeningInventory)
       }
       const stockAvailable = mpsAvailableInventory(row)
@@ -354,7 +378,7 @@ export function solveMpsPlan(input: MpsPlanInput) {
         ...commonMissing,
         ...(row.requiredProduction !== 0 && weight === null ? ['缺唯一有效件吨系数'] : []),
         ...(row.requiredProductionTons !== null && !finite(row.requiredProductionTons) ? ['生产吨数超出有效范围'] : []),
-        ...(row.requiredProduction !== 0 && !own.length && !other.length && !routePending.length && !odmOptions.has(row.id) ? ['无有效产线承接关系或生产日历'] : []),
+        ...(row.requiredProduction !== 0 && !own.length && !other.length && !routePending.length && !odmOptions.has(row.id) ? [missingLine] : []),
         ...(row.requiredProduction !== 0 && (own.length || other.length) && !ownReady.length && !otherReady.length
           ? [blockedByDelistedSupplier ? '供应基地SKU已下市，停止自动补货生产' : '缺有效成型机台账、月度批准分配或生产日历']
           : []),
@@ -486,6 +510,7 @@ export function solveMpsPlan(input: MpsPlanInput) {
         .filter(row => row.month === month && row.base !== row.demandBase)
         .flatMap(row => row.path.map(route => ({ month, from: route.from, to: route.to, code: row.code, quantity: row.quantity, tons: row.tons })))
     )
+    previous.clear()
     for (const row of monthRows) {
       const receipts = odmArrivals.filter(item => item.month === month && item.base === row.base && item.code === row.code)
       const arrival = receipts.reduce((sum, item) => sum + item.quantity, 0)
