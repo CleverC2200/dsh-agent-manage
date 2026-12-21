@@ -1,3 +1,4 @@
+import { allocateSeriesDays } from '../src/mps-compute/series-days.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { solveMpsPlan } from '../src/mps-compute/plan.ts'
@@ -38,7 +39,7 @@ const sample = () => {
   })
 }
 
-test('24天在三个源系列间均分，各自按标准日产件数计算，筛选不重分天数', () => {
+test('24天按三个源系列的实际需求分配，各自按标准日产件数计算，筛选不重分天数', () => {
   const input = sample()
   const plan = solveMpsPlan(input)
   const report = buildCapacityReport(input, plan)
@@ -46,22 +47,22 @@ test('24天在三个源系列间均分，各自按标准日产件数计算，筛
   assert.deepEqual(
     details.map(row => [row.series, row.days, row.capacityPieces]),
     [
-      ['源系列A', 8, 80],
-      ['源系列B', 8, 160],
-      ['源系列C', 8, 240]
+      ['源系列A', 10, 100],
+      ['源系列B', 5, 100],
+      ['源系列C', 3.5, 105]
     ]
   )
   assert.equal(selectCapacityScope(report, { month: '2026-12', category: '饺子' }).capacity, 10)
   assert.deepEqual(
     selectCapacityScope(report, { month: '2026-12', category: '饺子' }).tunnelSeries.map(row => [row.series, row.days]),
-    [['源系列B', 8]]
+    [['源系列B', 5]]
   )
   assert.equal(report.totals.find(row => row.month === '2026-12' && row.base === '全国').capacity, 264)
   const category = report.rccp.find(row => row.month === '2026-12' && row.category === '点心')
   assert.equal(category.demandPieces.value, 300)
   assert.ok(Math.abs(category.unallocatedPieces.value - 140) < 1e-6)
-  assert.equal(category.capacityPieces, 320)
-  assert.equal(category.balancePieces, 20)
+  assert.equal(category.capacityPieces, 205)
+  assert.equal(category.balancePieces, -95)
   assert.equal(category.demand.value, 20)
   assert.equal(category.capacity, 14)
   assert.equal(category.margin, -6)
@@ -212,4 +213,42 @@ test('按第四步调拨方向归到供应隧道，自产和两个调入基地�
     assert.deepEqual([row.demandPieces.value, row.ownPieces.value, row.transferPieces.value], [1000, 600, 400])
     assert.deepEqual([row.demand.value, row.ownDemand.value, row.transferDemand.value], [100, 60, 40])
   }
+})
+
+test('25天先满足小系列，余量补缺，不足半天进入件数缺口，零需求不占天数', () => {
+  const input = sample()
+  const quantities = [62, 18, 115, 79, 2, 0]
+  const month = '2027-01'
+  input.products = quantities.map((quantity, index) => ({ ...input.products[0], code: String(index), series: String(index), quantity }))
+  input.report = input.history = input.products.map(row => ({ ...row, month: input.context.month }))
+  input.categoryDemand = [{ month, category: '点心', quantity: quantities.reduce((a, b) => a + b) }]
+  input.planCandidates = input.products.map(row => ({ ...row, resourceId: 'T' }))
+  input.tunnelSeries = input.products.map(row => ({ resourceId: 'T', series: row.series, codes: [row.code], dailyPieces: 10 }))
+  input.productionDays[1].days = 25
+  const report = buildCapacityReport(input, solveMpsPlan(input))
+  const scope = selectCapacityScope(report, { month, resourceId: 'T' })
+  assert.deepEqual(
+    scope.tunnelSeries.map(row => row.days),
+    [6.5, 2, 8.5, 8, 0, 0]
+  )
+  assert.equal(scope.tunnelSeries[4].balancePieces, -2)
+  assert.deepEqual(
+    scope.tunnelSeries.map(row => row.capacity),
+    [6.5, 2, 8.5, 8, 0, 0]
+  )
+  assert.equal(scope.capacityPieces, 250)
+})
+
+test('半天步长覆盖需求，富余留空，不足按稳定顺序分尾数，缺值不作零', () => {
+  const split = (days, values) =>
+    allocateSeriesDays(
+      days,
+      values.map((demand, i) => ({ series: String(i), demand, dailyPieces: 10 }))
+    )
+  assert.deepEqual(split(25, [12, 0, 1, 5, 10]), [1.5, 0, 0.5, 0.5, 1])
+  assert.deepEqual(split(25, [100, 100, 100, 100, 100, 100]), [4, 4, 4, 4, 4.5, 4.5])
+  assert.deepEqual(split(2.25, [0, 4, 5, 40]), [0, 0, 0.5, 1.5])
+  assert.deepEqual(split(0, [5, 12]), [0, 0])
+  assert.deepEqual(split(25, [0, null, 20]), [0, null, null])
+  assert.deepEqual(split(null, [0, 20]), [0, null])
 })
