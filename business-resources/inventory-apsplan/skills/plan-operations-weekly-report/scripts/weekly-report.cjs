@@ -1,6 +1,6 @@
 'use strict'
 
-const { models, validDate, numeric, checkRule, quantities, isStock, screeningPolicy, queryExceptions, bySeverity } = require('./query-exceptions.cjs')
+const { models, validDate, numeric, checkRule, quantities, orderQuantities, isStock, screeningPolicy, queryExceptions, bySeverity } = require('./query-exceptions.cjs')
 const { renderReport } = require('./weekly-html.cjs')
 const { regionalMetrics } = require('./regional.cjs')
 
@@ -31,9 +31,10 @@ function windows(start, end) {
 }
 
 function periods(metric, scope) {
-  const result = ['month', 'week', 'prevMonth', 'prevWeek']
-  if (scope === '全国' || metric === '订单满足率') result.push('yearMonth', 'yearWeek')
-  else if (metric === '可发货天数' || scope === '品类') result.push('yearMonth')
+  if (scope === '全国') return ['month', 'week', 'prevMonth', 'prevWeek', 'yearMonth', 'yearWeek']
+  const result = ['month', 'week', 'prevMonth']
+  if (scope !== '大区') result.push('prevWeek')
+  if (['订单满足率', '作废率', '改单率', '可发货天数'].includes(metric) || scope === '品类') result.push('yearMonth')
   return result
 }
 
@@ -70,21 +71,38 @@ async function collect(metric, ranges, policy, call, signal, pending, cache) {
     gap('模型', '缺少指标或时间字段')
     return result
   }
-  async function fetchWindow(scope, job) {
+  if (cache.managed && (!supports('expected_generation') || !supports('metric_result')))
+    throw Error(metric + ' 未发布批次校验字段，已停止生成')
+  const batchSize = cache.managed && supports('expected_generation') &&
+    /允许单模型批量queries/i.test(binding?.meta?.ai_context || '') ? 2 : 1
+  async function fetchWindows(scope, jobs) {
     signal.throwIfAborted()
-    let datasets
-    const generation = result.coverage?.week?.generation || result.coverage?.month?.generation || cache.generation
+    const generation = cache.generation || result.coverage?.week?.generation || result.coverage?.month?.generation
+    if (generation && supports('expected_generation')) {
+      for (const job of jobs) job.query.filters = [{ member: field('expected_generation'), operator: 'equals', values: [generation] }]
+    }
+    let response
     try {
-      if (generation && supports('expected_generation')) job.query.filters = [{ member: field('expected_generation'), operator: 'equals', values: [generation] }]
-      const response = parse(await call('query_business_data', { action: 'query', response_mode: 'inline_complete', queries: [job] }))
+      response = parse(await call('query_business_data', { action: 'query', response_mode: 'inline_complete', queries: jobs }))
       if (!Array.isArray(response.datasets)) throw Error(response.code || '响应缺失')
-      datasets = response.datasets
     } catch (error) {
       signal.throwIfAborted()
-      gap(scope + ' ' + job.name, failure(error))
+      for (const job of jobs) gap(scope + ' ' + job.name, failure(error))
       return
     }
-    const data = datasets.find(entry => entry.name === job.name)
+    for (const job of jobs) {
+      const data = response.datasets.find(entry => entry.name === job.name)
+      await acceptWindow(scope, job, data, generation)
+    }
+  }
+  const fetchWindow = (scope, job) => fetchWindows(scope, [job])
+  function enqueue(queue, scope, jobs) {
+    for (let index = 0; index < jobs.length; index += batchSize) {
+      const group = jobs.slice(index, index + batchSize)
+      queue.push(() => fetchWindows(scope, group))
+    }
+  }
+  async function acceptWindow(scope, job, data, generation) {
     const label = scope + ' ' + job.name
     if (data?.dataStatus === 'empty') {
       result.empty ??= []
@@ -107,12 +125,18 @@ async function collect(metric, ranges, policy, call, signal, pending, cache) {
     for (const row of data.rows) {
       const names = dimensions[scope].map(k => read(row, k))
       const value = numeric(read(row, 'value_final'))
-      if (scope === '全国' && read(row, 'metric_result')) {
+      if (scope === '全国') {
         let info
         try {
           info = parse(read(row, 'metric_result'))
         } catch {
           gap(label, '缺少完整口径信息')
+        }
+        if (cache.managed && !generation && value !== null &&
+            (typeof info?.dataset_generation !== 'string' || !info.dataset_generation.trim())) {
+          cache.unverified = true
+          gap(label, '首笔数据缺少加工批次，已停止生成')
+          continue
         }
         if (info) {
           if (generation && info.dataset_generation && generation !== info.dataset_generation) {
@@ -121,6 +145,7 @@ async function collect(metric, ranges, policy, call, signal, pending, cache) {
             continue
           }
           if (cache.managed && info.dataset_generation) {
+            cache.pin(info.dataset_generation)
             cache.generation ??= info.dataset_generation
             if (!generation && !job.query.offset && ['week','month'].includes(job.name)) {
               cache.probe = async verify => {
@@ -177,6 +202,19 @@ async function collect(metric, ranges, policy, call, signal, pending, cache) {
         const stock = quantities(metric, numeric(read(row, 'numerator_final')), numeric(read(row, 'denominator_final')), value, message => gap(label, message))
         if (stock.inventory != null) (byScope[job.name] ??= {})[key] = stock
       }
+      if (!isStock(metric) && ['week', 'month'].includes(job.name)) {
+        const n = numeric(read(row, 'numerator_final'))
+        const d = numeric(read(row, 'denominator_final'))
+        const pair = orderQuantities(metric, n, d, value)
+        if (pair) {
+          const byScope = ((result.orders ??= {})[scope] ??= {})
+          const amounts = (byScope[job.name] ??= {})
+          amounts[key] = pair
+        } else if (n !== null || d !== null) {
+          const issue = '订单基础量不完整或与指标不符，未展示数量'
+          if (!result.gaps.includes(label + ' · ' + issue)) gap(label, issue)
+        }
+      }
       const stock = result.stock?.[scope]?.[job.name]?.[key]
       values[key] = stock?.agedInventory != null ? stock.agedInventory * 100 / stock.inventory : value
     }
@@ -195,14 +233,14 @@ async function collect(metric, ranges, policy, call, signal, pending, cache) {
       continue
     }
     result.values[scope] = {}
-    const measures = scope === '全国' || isStock(metric) ? ['value_final', 'numerator_final', 'denominator_final'].filter(supports) : ['value_final']
+    const measures = ['value_final', 'numerator_final', 'denominator_final'].filter(supports)
     const jobs = []
-    for (const name of area ? ['month', 'week'] : periods(metric, scope)) {
+    for (const name of periods(metric, scope)) {
       if (!ranges[name]) {
         gap(scope + ' ' + name, '无同截止比较期')
         continue
       }
-      const query = { measures: measures.map(field), timeDimensions: [{ dimension: field('stat_time'), dateRange: ranges[name] }], limit: 500, offset: 0 }
+      const query = { measures: (scope === '全国' || isStock(metric) || ['month', 'week'].includes(name) ? measures : ['value_final']).map(field), timeDimensions: [{ dimension: field('stat_time'), dateRange: ranges[name] }], limit: 500, offset: 0 }
       if (keys.length) {
         query.dimensions = keys.map(field)
         query.order = Object.fromEntries(query.dimensions.map(k => [k, 'asc']))
@@ -213,7 +251,8 @@ async function collect(metric, ranges, policy, call, signal, pending, cache) {
     }
     const now = jobs.filter(job => ['month', 'week'].includes(job.name))
     if (scope === '全国') {
-      for (const job of now) await fetchWindow(scope, job)
+      if (batchSize > 1 && cache.generation) await fetchWindows(scope, now)
+      else for (const job of now) await fetchWindow(scope, job)
       for (const name of ['month', 'week']) {
         if (/无记录|无来源数据/.test(result.coverage?.[name]?.reason || '')) unavailable.add(name)
       }
@@ -229,10 +268,10 @@ async function collect(metric, ranges, policy, call, signal, pending, cache) {
         result.values[scope].month = result.values[scope].week
         if (result.stock?.[scope]?.week) result.stock[scope].month = result.stock[scope].week
       })
-      else for (const job of now) main.push(() => fetchWindow(scope, job))
+      else enqueue(main, scope, now)
     }
     const previous = jobs.filter(job => !now.includes(job) && !unavailable.has(job.name.endsWith('Month') ? 'month' : 'week'))
-    for (const job of previous) (scope === '全国' ? national : history).push(() => fetchWindow(scope, job))
+    enqueue(scope === '全国' ? national : history, scope, previous)
   }
   const cross = [], regional = []
   const { week, month } = result.coverage || {}
@@ -245,7 +284,7 @@ async function collect(metric, ranges, policy, call, signal, pending, cache) {
       queue.push(async () => {
         const [start, end] = ranges[name]
         const generation = result.coverage?.[name]?.generation || cache.generation
-        const batch = await queryExceptions({ metric, scope, start, end, policy, generation, cache, binding, salesOnly: true },
+        const batch = await queryExceptions({ metric, scope, start, end, policy, generation, cache, binding, salesOnly: true, includeQuantities: true },
           (method, params) => method === 'inspect_cube_model' && params.model === model ? inspection : call(method, params), signal)
         if (cache.expired()) return
         for (const issue of batch.gaps) gap(scope + ' ' + (shared ? '月周同快照' : name) + ' 下钻', issue.startsWith('取数失败') ? failure(issue) : issue)
@@ -275,6 +314,7 @@ async function runWeekly({ start, end, rules }, call, save, signal, template, no
   let stopped, failedQuery
   async function request(method, params) {
     signal.throwIfAborted()
+    if (cache.unverified) stopped ??= 'GEA_WEEKLY_GENERATION_MISSING'
     if (cache.mixed) stopped ??= 'GEA_WEEKLY_GENERATION_CHANGED'
     if (now() >= deadline) stopped ??= budget
     if (stopped) throw Error(stopped)
@@ -298,7 +338,12 @@ async function runWeekly({ start, end, rules }, call, save, signal, template, no
     }
   }
   const saveRecord = record => save(models.get(record.metric) + '.json', JSON.stringify({ ranges, record }))
-  const cache = { managed: checkpoint?.managed, width: checkpoint?.width || 1, expired: () => Boolean(stopped) }
+  const cache = { managed: checkpoint?.managed, width: checkpoint?.width || 1, expired: () => Boolean(stopped),
+    pin(generation) {
+      if (checkpoint.generation && checkpoint.generation !== generation) cache.mixed = true
+      checkpoint.generation ??= generation
+    }
+  }
   for (const metric of models.keys()) {
     signal.throwIfAborted()
     if (checkpoint?.managed && !stopped) checkpoint.metric = metric
@@ -307,8 +352,8 @@ async function runWeekly({ start, end, rules }, call, save, signal, template, no
   }
   if (!checkpoint?.managed) await save('current.json', JSON.stringify({ ranges, records }))
   const filename = '计划管理周报-' + start + '至' + end + '.html'
-  const stages = { main: '当期维度', cross: '品类交叉明细', regional: '销售组明细', national: '全国比较期', history: '维度比较期' }
-  for (const phase of Object.keys(stages)) {
+  const stages = { national: '全国比较期', main: '当期维度', history: '维度比较期', cross: '品类交叉明细', regional: '销售组明细' }
+  for (const phase of checkpoint?.managed ? Object.keys(stages) : ['main', 'cross', 'regional', 'national', 'history']) {
     if (checkpoint?.managed && !stopped) checkpoint.stage = stages[phase]
     for (const task of pending) {
       if (checkpoint?.managed && !stopped) checkpoint.metric = task.result.metric
@@ -329,6 +374,7 @@ async function runWeekly({ start, end, rules }, call, save, signal, template, no
       }
     }
   }
+  if (cache.unverified) stopped = 'GEA_WEEKLY_GENERATION_MISSING'
   if (cache.mixed) stopped = 'GEA_WEEKLY_GENERATION_CHANGED'
   if (stopped === 'CUBE_QUERY_REJECTED' && failedQuery?.pinned && cache.probe && (checkpoint.managed || now() < deadline)) {
     checkpoint.stage = '批次复核'
@@ -342,7 +388,7 @@ async function runWeekly({ start, end, rules }, call, save, signal, template, no
     }
   }
   const cutoff = stopped === 'CUBE_QUERY_REJECTED' && failedQuery?.latestGeneration && !cache.mixed &&
-    ['品类交叉明细','销售组明细','全国比较期','维度比较期'].includes(failedQuery.stage) &&
+    ['品类交叉明细','销售组明细','维度比较期'].includes(failedQuery.stage) &&
     records.every(r => ['week','month'].every(p => r.coverage?.[p]?.generation === cache.generation))
   if (cutoff) {
     for (const record of records) {
@@ -358,7 +404,8 @@ async function runWeekly({ start, end, rules }, call, save, signal, template, no
     record.gaps = [...new Set(record.gaps)]
     if (!checkpoint?.managed) await saveRecord(record)
   }
-  if (checkpoint?.managed) return { ranges, records, rules, filename, nextPhase, stopped, blocked, failedQuery, cutoff: cutoff ? failedQuery.stage : undefined }
+  if (checkpoint?.managed) return { ranges, records, rules, filename, nextPhase, stopped, blocked, failedQuery,
+    cutoff: cutoff ? failedQuery.stage : undefined, latestGeneration: cutoff ? failedQuery.latestGeneration : undefined }
   const html = renderReport({ ranges, records, rules, template })
   await save(filename, nextPhase === undefined ? html : html.replace('<h1>', '<h1>阶段报告（尚待续查） · '))
   return {
@@ -392,7 +439,7 @@ function createBatchRunner(flow) {
       identity.addEventListener('abort', () => active.clear(), { once: true })
     }
     const startedAt = now()
-    const progress = entry => ({ stage: entry.stage, metric: entry.metric, completedRequests: entry.replies.size, elapsedMs: Math.max(0, now() - entry.startedAt) })
+    const progress = entry => ({ stage: entry.stage, metric: entry.metric, generation: entry.generation, completedRequests: entry.replies.size, elapsedMs: Math.max(0, now() - entry.startedAt) })
     const deliver = flow && input.action === 'deliver'
     const resume = input.action === 'resume' || deliver
     let state = active.get(session)
@@ -421,6 +468,8 @@ function createBatchRunner(flow) {
     const directory = 'weekly-report-' + state.id + (flow ? '' : '/batch-' + (++state.attempt))
     const checkpoint = {
       managed: Boolean(flow),
+      get generation() { return state.generation },
+      set generation(value) { state.generation = value },
       width: flow && !state.throttled ? 2 : 1,
       stage: '模型与全国当期',
       async query(dispatch, method, params, verifyOnly = false) {
@@ -432,7 +481,22 @@ function createBatchRunner(flow) {
           stats.reused++
           return JSON.parse(inflateRawSync(cached).toString())
         }
-        if (method === 'query_business_data' && params.queries?.length !== 1) throw Error('周报仅支持单窗口请求')
+        if (flow && method === 'query_business_data' && !verifyOnly) {
+          for (const { query } of params.queries) {
+            const model = query.measures?.[0]?.split('.')[0]
+            if (![...models.values()].includes(model)) continue
+            const pin = query.filters?.find(f => f.member === model + '.expected_generation')
+            if (state.generation && (pin?.operator !== 'equals' || pin.values.length !== 1 || pin.values[0] !== state.generation))
+              throw Error('GEA_WEEKLY_GENERATION_CHANGED')
+            if (!state.generation && !query.dimensions?.includes(model + '.metric_result')) throw Error('GEA_WEEKLY_GENERATION_CHANGED')
+          }
+        }
+        if (method === 'query_business_data' && params.queries?.length !== 1) {
+          const jobs = params.queries
+          const model = jobs?.[0]?.query.measures[0]?.split('.')[0]
+          if (jobs?.length !== 2 || !state.generation || jobs[0].name === jobs[1].name ||
+              !jobs.every(({ query }) => query.measures.every(m => m.startsWith(model + '.')))) throw Error('批量查询必须绑定同一指标和批次')
+        }
         state.stage = this.stage
         state.metric = this.metric
         const started = now()
@@ -450,6 +514,9 @@ function createBatchRunner(flow) {
           const payload = typeof result === 'string' ? JSON.parse(result) : result
           if (payload?.code && !payload.datasets?.length) throw Error(String(payload.code))
           if (method === 'query_business_data' && !Array.isArray(payload?.datasets)) throw Error('GEA_MCP_RESULT_INVALID')
+          if (params.queries?.length > 1 && (payload.datasets.length !== params.queries.length ||
+            params.queries.some(job => !payload.datasets.some(d => d.name === job.name && d.offset === job.query.offset))))
+            throw Error('GEA_MCP_RESULT_INVALID')
         }
         if (verifyOnly) return result
         if (result !== undefined) {
@@ -484,7 +551,8 @@ function createBatchRunner(flow) {
           }
           if (transient(result.stopped)) state.throttled = true
           const diagnostic = { reason: result.stopped, failedQuery: result.failedQuery, stats: state.stats }
-          if (result.stopped === 'CUBE_QUERY_REJECTED' || result.stopped === 'GEA_WEEKLY_GENERATION_CHANGED' || nextPhase === undefined || (!blocked && state.replies.size === before)) {
+          if (['CUBE_QUERY_REJECTED', 'GEA_WEEKLY_GENERATION_CHANGED', 'GEA_WEEKLY_GENERATION_MISSING'].includes(result.stopped) || nextPhase === undefined || (!blocked && state.replies.size === before)) {
+            state.replies.clear()
             active.delete(session)
             return { status: 'stopped', ...diagnostic }
           }

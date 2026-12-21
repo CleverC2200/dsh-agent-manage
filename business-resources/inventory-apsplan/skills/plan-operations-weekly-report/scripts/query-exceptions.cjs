@@ -60,6 +60,12 @@ function drillRule(policy, scope, base) {
 function isStock(metric) {
   return metric === '可发货天数' || metric === '60天以上货龄占比'
 }
+function orderQuantities(metric, n, d, value) {
+  if (!Number.isFinite(n) || !Number.isFinite(d) || !Number.isFinite(value) || n < 0 || d <= 0) return
+  if (metric !== '改单率' && n > d) return
+  if (metric === '准交率' && !(Number.isSafeInteger(n) && Number.isSafeInteger(d))) return
+  if (Math.abs(n * 100 / d - value) <= 0.01) return { numerator: n, denominator: d }
+}
 function quantities(metric, n, d, value, gap) {
   if (!isStock(metric)) return {}
   const age = metric === '60天以上货龄占比'
@@ -162,7 +168,7 @@ async function queryExceptions(args, call, signal) {
       signal?.throwIfAborted()
       const request = {
         dimensions: fullDims,
-        measures: (isStock(metric) ? ['value_final', 'numerator_final', 'denominator_final'] : ['value_final']).map(field).filter(k => members.has(k)),
+        measures: (isStock(metric) || args.includeQuantities ? ['value_final', 'numerator_final', 'denominator_final'] : ['value_final']).map(field).filter(k => members.has(k)),
         timeDimensions: [{ dimension: field('stat_time'), dateRange: [start, end] }],
         order: Object.fromEntries(fullDims.map(key => [key, 'asc'])),
         limit: 500,
@@ -200,9 +206,12 @@ async function queryExceptions(args, call, signal) {
           gap('部分对象缺少适用的筛查目标')
           continue
         }
-        const stock = quantities(metric, numeric(read('numerator_final')), numeric(read('denominator_final')), value, gap)
+        const n = numeric(read('numerator_final'))
+        const d = numeric(read('denominator_final'))
+        const stock = quantities(metric, n, d, value, gap)
         if (metric === '60天以上货龄占比' && stock.agedInventory == null) continue
         const item = { parent, child, ...(scope === '应责总监' ? { base: names[0] } : {}), value, ...stock }
+        if (args.includeQuantities && !isStock(metric)) Object.assign(item, orderQuantities(metric, n, d, value))
         const exception = evaluate(metric, rule, reference, item)
         if (exception) result.exceptions.push(exception)
         else if (args.keepCategoryValues && scope !== '品类') {
@@ -225,4 +234,4 @@ async function queryExceptions(args, call, signal) {
   result.exceptions.sort(bySeverity)
   return result
 }
-module.exports = { queryExceptions, models, levels, validDate, numeric, checkRule, compare, parentRule, canDrill, canMapGroups, evaluate, bySeverity, drillRule, localRule, isStock, quantities, screeningPolicy }
+module.exports = { queryExceptions, models, levels, validDate, numeric, checkRule, compare, parentRule, canDrill, canMapGroups, evaluate, bySeverity, drillRule, localRule, isStock, quantities, orderQuantities, screeningPolicy }
