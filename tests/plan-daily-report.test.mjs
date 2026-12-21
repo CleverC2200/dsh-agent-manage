@@ -237,11 +237,19 @@ test('on-time rankings keep fewer than five named groups and still reject invali
   const range = [day, day]
   const row = { base_name: '郑州', category_name: '面点', numerator_final: 2, denominator_final: 4, value_final: 50 }
   const run = (rows, complete = true) => group({ metric: '准交率', day, cadence: 'daily', data: { complete, total: rows.length, rows, range } })
-  const missing = [{ ...row, category_name: ' ' }, { ...row, base_name: '未归属' }]
+  const missing = [
+    { ...row, category_name: ' ' },
+    { ...row, base_name: '未归属' }
+  ]
   const result = run([row, ...missing])
   assert.deepEqual(result.audit, { total: 3, missing: 2, zero: 0, groups: 1 })
   const report = { day, cadence: 'daily', scope: '全国', source: '测试', example: true, metrics: { 准交率: { ...result, range, value: 90 } } }
-  assert.deepEqual(build(report).facts.find(f => f.name === '准交率').top.map(r => r.label), ['郑州 / 面点'])
+  assert.deepEqual(
+    build(report)
+      .facts.find(f => f.name === '准交率')
+      .top.map(r => r.label),
+    ['郑州 / 面点']
+  )
   assert.throws(() => run(missing), /归属缺失/)
   assert.throws(() => run([row, ...missing], false), /分页不完整/)
   assert.throws(() => run([row, row, ...missing]), /明细重复/)
