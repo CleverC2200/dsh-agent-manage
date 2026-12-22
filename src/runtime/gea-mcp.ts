@@ -3,7 +3,7 @@ import { publicToolName, type ToolHost, type ToolDefinition } from './mcp-client
 import { restrictGeaMcp, type GeaScopeHost } from './gea-mcp-scope.js'
 
 export interface GeaMcpTool {
-  name: 'inspect_cube_model' | 'query_business_data' | 'weknora_list_knowledge_bases' | 'weknora_ask'
+  name: string
   description: string
   inputSchema: Record<string, unknown>
 }
@@ -13,8 +13,8 @@ export interface GeaMcpService {
   authenticated(): boolean
   identitySignal(): AbortSignal
   watch(listener: () => void): () => void
-  allows(sessionId: string): boolean
-  listTools(signal: AbortSignal): Promise<GeaMcpTool[]>
+  allows(sessionId: string, name?: string): boolean
+  listTools(signal: AbortSignal, refreshSessions?: readonly string[]): Promise<GeaMcpTool[]>
   call(sessionId: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string>
 }
 interface Mount {
@@ -24,7 +24,7 @@ interface Mount {
 
 export interface GeaLoginRuntime {
   readonly revision: number
-  retryDiscovery(): void
+  refresh(sessionId: string): void
   ready(signal?: AbortSignal): Promise<void>
   dispose(): Promise<void>
 }
@@ -34,9 +34,9 @@ export function followGeaLogin(service: GeaMcpService, mount: (tools: GeaMcpTool
   let generation = new AbortController()
   let current: { mount: Mount; identity: AbortSignal } | undefined
   let revision = 0
-  let failure: { kind: 'discovery' | 'lifecycle'; error: Error } | undefined
+  let lifecycleFailure: Error | undefined
   let queue = Promise.resolve()
-  let pending: Promise<void> | undefined
+  const refreshSessions = new Set<string>()
   const retire = async (): Promise<void> => {
     if (current === undefined) return
     await current.mount.dispose()
@@ -53,26 +53,30 @@ export function followGeaLogin(service: GeaMcpService, mount: (tools: GeaMcpTool
         if (closed || signal.aborted) return
         if (current !== undefined && (current.identity !== identity || !service.authenticated())) await retire()
         if (!service.authenticated()) {
-          failure = undefined
+          refreshSessions.clear()
+          lifecycleFailure = undefined
           return
         }
         let tools: GeaMcpTool[]
         try {
-          tools = await service.listTools(signal)
-        } catch (error) {
+          tools = await service.listTools(signal, [...refreshSessions])
+        } catch {
           if (!closed && !signal.aborted) {
-            if (failure?.kind !== 'lifecycle') failure = { kind: 'discovery', error: error instanceof Error ? error : Error(String(error)) }
+            refreshSessions.clear()
+            await retire()
             warn()
           }
           return
         }
         if (closed || signal.aborted || !service.authenticated()) return
+        refreshSessions.clear()
         await retire()
+        if (closed || signal.aborted || !service.authenticated()) return
         current = { mount: mount(tools, identity), identity }
         try {
           await current.mount.await()
           revision++
-          failure = undefined
+          lifecycleFailure = undefined
         } catch {
           await retire()
           throw Error('GEA_MCP_MOUNT_FAILED')
@@ -80,15 +84,11 @@ export function followGeaLogin(service: GeaMcpService, mount: (tools: GeaMcpTool
       })
       .catch(error => {
         if (!closed && !signal.aborted) {
-          failure = { kind: 'lifecycle', error: error instanceof Error ? error : Error(String(error)) }
+          lifecycleFailure = error instanceof Error ? error : Error(String(error))
           warn()
         }
       })
-      .finally(() => {
-        if (pending === next) pending = undefined
-      })
     queue = next
-    pending = next
     return queue
   }
   const unwatch = service.watch(changed)
@@ -97,8 +97,10 @@ export function followGeaLogin(service: GeaMcpService, mount: (tools: GeaMcpTool
     get revision() {
       return revision
     },
-    retryDiscovery() {
-      if (!closed && service.authenticated() && pending === undefined && failure?.kind === 'discovery') void changed()
+    refresh(sessionId) {
+      if (closed || !service.authenticated() || lifecycleFailure || refreshSessions.has(sessionId)) return
+      refreshSessions.add(sessionId)
+      void changed()
     },
     async ready(signal) {
       let observed: Promise<void>
@@ -120,7 +122,7 @@ export function followGeaLogin(service: GeaMcpService, mount: (tools: GeaMcpTool
       } while (observed !== queue && !closed)
       signal?.throwIfAborted()
       if (closed) throw Error('GEA_MCP_DISPOSED')
-      if (failure?.kind === 'lifecycle') throw failure.error
+      if (lifecycleFailure) throw lifecycleFailure
     },
     async dispose() {
       closed = true
@@ -137,9 +139,13 @@ export function mountGeaMcp(ctx: Context): void {
     const service = (host as unknown as { geaMcp: GeaMcpService }).geaMcp
     if (service.version !== 2) throw Error('Unsupported GEA MCP service version')
     host.effect(() => {
+      const rawNames = new Map<string, string>()
       const stopScope = restrictGeaMcp(
         host as unknown as GeaScopeHost,
-        agent => typeof agent.id === 'string' && service.allows(agent.id),
+        (agent, name) => {
+          const raw = rawNames.get(name)
+          return typeof agent.id === 'string' && raw !== undefined && service.allows(agent.id, raw)
+        },
         listener => service.watch(listener)
       )
       const registry = (host as unknown as ToolHost).tools
@@ -159,11 +165,15 @@ export function mountGeaMcp(ctx: Context): void {
                   const id = agent && 'id' in agent && typeof agent.id === 'string' ? agent.id : undefined
                   identity.throwIfAborted()
                   if (!id || !service.allows(id)) throw Error('GEA_BUSINESS_PROFILE_REQUIRED')
+                  if (!service.allows(id, tool.name)) throw Error('GEA_MCP_TOOL_UNAVAILABLE')
                   if (!args || typeof args !== 'object' || Array.isArray(args)) throw Error('GEA_MCP_ARGUMENTS_INVALID')
 
                   return service.call(id, tool.name, args as Record<string, unknown>, exec.signal)
                 }
               }
+              if (rawNames.has(definition.name)) throw Error('GEA_MCP_PUBLIC_NAME_CONFLICT')
+              rawNames.set(definition.name, tool.name)
+              offs.push(() => rawNames.delete(definition.name))
               offs.push(registry.register(definition))
             }
           } catch (error) {
@@ -180,8 +190,8 @@ export function mountGeaMcp(ctx: Context): void {
         },
         () => host.logger?.warn('GEA MCP discovery failed; check the current login and published tool grants.')
       )
-      const stopRetry = host.on('agent/inbox/inserted', ({ agent }) => {
-        if (service.allows(agent.id)) login.retryDiscovery()
+      const stopRefresh = host.on('agent/inbox/inserted', ({ agent }) => {
+        if (service.allows(agent.id)) login.refresh(agent.id)
       })
 
       const observed = new WeakMap<object, number>()
@@ -201,12 +211,12 @@ export function mountGeaMcp(ctx: Context): void {
         true
       )
       return async () => {
-        stopRetry()
+        stopRefresh()
         stopAssembly()
         stopCapture()
         await login.dispose()
         stopScope()
       }
-    }, 'dsh-agent-manage: Cube-New login lifecycle')
+    }, 'dsh-agent-manage: GEA MCP login lifecycle')
   })
 }

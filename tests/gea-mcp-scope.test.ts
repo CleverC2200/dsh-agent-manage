@@ -109,3 +109,25 @@ it('tracks new tools, logout/login, preset switches and agent disposal without e
   expect(f.visible(agent)).toHaveLength(3)
   stop()
 })
+
+it('filters each published tool by Agent and updates both schemas and dispatch after revocation', () => {
+  const f = fixture()
+  const next = 'mcp__gea-gateway__new_source'
+  f.names.add(next)
+  const sales = f.add('sales')
+  const dealer = f.add('dealer')
+  const grants = new Map([
+    [sales, tool],
+    [dealer, next]
+  ])
+  const stop = restrictGeaMcp(f.host, (agent, name) => grants.get(agent) === name)
+  expect(f.visible(sales)).toEqual([tool, 'read'])
+  expect(f.visible(dealer)).toEqual(['read', next])
+  expect(f.denial(sales, next)).toContain('GEA MCP')
+  expect(f.denial(dealer, next)).toBeUndefined()
+  grants.delete(dealer)
+  f.emit('tools/change')
+  expect(f.visible(dealer)).toEqual(['read'])
+  expect(f.denial(dealer, next)).toContain('GEA MCP')
+  stop()
+})
