@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import { publicToolName, type ToolHost, type ToolDefinition } from './mcp-client/tools.js'
 import { restrictGeaMcp, type GeaScopeHost } from './gea-mcp-scope.js'
@@ -18,6 +19,7 @@ export interface GeaMcpService {
   call(sessionId: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string>
 }
 interface Mount {
+  refreshScope?(): void
   await(): Promise<unknown>
   dispose(): void | Promise<void>
 }
@@ -32,7 +34,7 @@ export interface GeaLoginRuntime {
 export function followGeaLogin(service: GeaMcpService, mount: (tools: GeaMcpTool[], signal: AbortSignal) => Mount, warn: () => void): GeaLoginRuntime {
   let closed = false
   let generation = new AbortController()
-  let current: { mount: Mount; identity: AbortSignal } | undefined
+  let current: { mount: Mount; identity: AbortSignal; tools: GeaMcpTool[] } | undefined
   let revision = 0
   let lifecycleFailure: Error | undefined
   let queue = Promise.resolve()
@@ -70,9 +72,15 @@ export function followGeaLogin(service: GeaMcpService, mount: (tools: GeaMcpTool
         }
         if (closed || signal.aborted || !service.authenticated()) return
         refreshSessions.clear()
+        if (current?.mount.refreshScope && isDeepStrictEqual(current.tools, tools)) {
+          current.mount.refreshScope()
+          revision++
+          lifecycleFailure = undefined
+          return
+        }
         await retire()
         if (closed || signal.aborted || !service.authenticated()) return
-        current = { mount: mount(tools, identity), identity }
+        current = { mount: mount(tools, identity), identity, tools }
         try {
           await current.mount.await()
           revision++
@@ -181,6 +189,7 @@ export function mountGeaMcp(ctx: Context): void {
             throw error
           }
           return {
+            refreshScope: stopScope.sync,
             await: async () => {},
             dispose: () => {
               offs.reverse().forEach(off => off())

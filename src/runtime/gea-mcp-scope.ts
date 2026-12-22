@@ -18,14 +18,14 @@ function isGatewayTool(name: string): boolean {
   return name.startsWith('mcp__gea_gateway__') || name.startsWith('mcp__gea-gateway__')
 }
 
-export function restrictGeaMcp(host: GeaScopeHost, permits: (agent: GeaScopeAgent, name: string) => boolean, watch?: (listener: () => void) => () => void): () => void {
+export function restrictGeaMcp(host: GeaScopeHost, permits: (agent: GeaScopeAgent, name: string) => boolean, watch?: (listener: () => void) => () => void) {
   const masks = new Map<GeaScopeAgent, { key: string; dispose: () => void }>()
   let updating = false
   let closed = false
 
   const unguard = host.tools.guard(exec =>
     isGatewayTool(exec.name) && (!exec.agent || !permits(exec.agent, exec.name))
-      ? 'GEA MCP requires an enabled business Agent and current tool grant / 当前会话未获此工具授权，请核对登录身份、Agent 来源与服务端授权。'
+      ? 'GEA MCP requires an enabled business Agent and current GEA identity with a current tool grant / 当前会话未获此工具授权，请核对登录身份、Agent 来源与服务端授权。'
       : undefined
   )
 
@@ -70,11 +70,12 @@ export function restrictGeaMcp(host: GeaScopeHost, permits: (agent: GeaScopeAgen
     unguard()
     throw error
   }
-  return () => {
+  const dispose = () => {
     closed = true
     listeners.forEach(dispose => dispose())
     masks.forEach(mask => mask.dispose())
     masks.clear()
     unguard()
   }
+  return Object.assign(dispose, { sync })
 }
