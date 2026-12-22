@@ -18,15 +18,14 @@ function isGatewayTool(name: string): boolean {
   return name.startsWith('mcp__gea_gateway__') || name.startsWith('mcp__gea-gateway__')
 }
 
-export function restrictGeaMcp(host: GeaScopeHost, permits: (agent: GeaScopeAgent) => boolean, watch?: (listener: () => void) => () => void): () => void {
+export function restrictGeaMcp(host: GeaScopeHost, permits: (agent: GeaScopeAgent, name: string) => boolean, watch?: (listener: () => void) => () => void) {
   const masks = new Map<GeaScopeAgent, { key: string; dispose: () => void }>()
   let updating = false
   let closed = false
 
-  const allowed = (agent: GeaScopeAgent | undefined): boolean => agent !== undefined && permits(agent)
   const unguard = host.tools.guard(exec =>
-    isGatewayTool(exec.name) && !allowed(exec.agent)
-      ? 'GEA MCP requires an enabled business Agent and current GEA identity / GEA MCP 需要当前 GEA 身份、已启用的 Cube 引用与可用插件来源'
+    isGatewayTool(exec.name) && (!exec.agent || !permits(exec.agent, exec.name))
+      ? 'GEA MCP requires an enabled business Agent and current GEA identity with a current tool grant / 当前会话未获此工具授权，请核对登录身份、Agent 来源与服务端授权。'
       : undefined
   )
 
@@ -47,7 +46,7 @@ export function restrictGeaMcp(host: GeaScopeHost, permits: (agent: GeaScopeAgen
         }
       }
       for (const agent of agents) {
-        const deny = allowed(agent) ? [] : names
+        const deny = names.filter(name => !permits(agent, name))
         const key = JSON.stringify(deny)
         const old = masks.get(agent)
         if (old?.key === key) continue
@@ -71,11 +70,12 @@ export function restrictGeaMcp(host: GeaScopeHost, permits: (agent: GeaScopeAgen
     unguard()
     throw error
   }
-  return () => {
+  const dispose = () => {
     closed = true
     listeners.forEach(dispose => dispose())
     masks.forEach(mask => mask.dispose())
     masks.clear()
     unguard()
   }
+  return Object.assign(dispose, { sync })
 }

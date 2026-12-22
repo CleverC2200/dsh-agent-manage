@@ -52,7 +52,7 @@ function fixture() {
   }
 }
 
-it('registers only the two original schemas and executes with the calling Core Session', async () => {
+it('registers server schemas and executes with the calling Core Session', async () => {
   const definitions = new Map<string, ToolDefinition>()
   const signal = new AbortController().signal
   const inputSchema = { type: 'object', properties: { queries: { type: 'array' } }, required: ['queries'] }
@@ -235,7 +235,7 @@ it('cleans a failed bridge activation and never retries the business session aut
   expect(f.dispose).toHaveBeenCalledOnce()
   expect(f.service.listTools).toHaveBeenCalledOnce()
   await expect(f.runtime.ready()).rejects.toThrow('GEA_MCP_MOUNT_FAILED')
-  f.runtime.retryDiscovery()
+  f.runtime.refresh('session')
   expect(f.service.listTools).toHaveBeenCalledOnce()
   await f.stop()
 })
@@ -353,10 +353,10 @@ it('joins a pending discovery retry and cancels only the requesting waiter', asy
         finish = resolve
       })
   )
-  f.runtime.retryDiscovery()
+  f.runtime.refresh('session')
   await vi.waitFor(() => expect(f.service.listTools).toHaveBeenCalledTimes(2))
   const signal = vi.mocked(f.service.listTools).mock.calls[1][0]
-  f.runtime.retryDiscovery()
+  f.runtime.refresh('session')
   const controller = new AbortController()
   const cancelled = f.runtime.ready(controller.signal)
   const retained = f.runtime.ready()
@@ -425,7 +425,11 @@ it('keeps a real Core Session running after discovery failure and recovers its t
 
   healthy = false
   for (const listener of [...listeners]) listener()
-  await turn(f.ctx, agent, 'Keep using the current authorized tools while refresh is unavailable.')
+  await turn(f.ctx, agent, 'Continue the independent task while refresh is unavailable.')
   expect(agent.session.snapshotEvents().at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
+  expect(requests.at(-1)?.tools?.map(tool => tool.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.get('mcp__gea-gateway__query_business_data')).toBeUndefined()
+  healthy = true
+  await turn(f.ctx, agent, 'Resume after the gateway recovers.')
   expect(requests.at(-1)?.tools?.map(tool => tool.name)).toContain('mcp__gea-gateway__query_business_data')
 })
