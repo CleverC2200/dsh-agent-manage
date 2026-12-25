@@ -2772,3 +2772,24 @@ test('不同满足率分轮固定时，试算残余流量不影响最终分配',
   assert.deepEqual(fairAllocate(demands, capacities), result)
   assert.deepEqual(fairAllocate([], capacities).allocations, [])
 })
+
+test('均分后沿反向路径腾出独占资源，独立瓶颈保留原精度和分配顺序', () => {
+  const result = fairAllocate(
+    [
+      { id: 'A', quantity: 80, resources: ['x', 'y'] },
+      { id: 'B', quantity: 35, resources: ['x'] },
+      { id: 'C', quantity: 100, resources: ['z'] }
+    ],
+    [
+      { id: 'x', quantity: 45 },
+      { id: 'y', quantity: 70 },
+      { id: 'z', quantity: 30 }
+    ]
+  )
+  assert.deepEqual(result.allocations, [
+    { demandId: 'A', resourceId: 'x', quantity: 9.99999999999 },
+    { demandId: 'A', resourceId: 'y', quantity: 69.99999999993 },
+    { demandId: 'B', resourceId: 'x', quantity: 34.999999999965 },
+    { demandId: 'C', resourceId: 'z', quantity: 29.99999999017009 }
+  ])
+})
