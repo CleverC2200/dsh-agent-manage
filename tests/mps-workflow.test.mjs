@@ -2751,3 +2751,45 @@ test('基地历史占比截尾仅在同一源分母与数量完整对平时恢�
   sample.historyRatios.push({ ...sample.historyRatios[2] })
   assert.ok(run().every(r => r.demand === 0))
 })
+
+test('不同满足率分轮固定时，试算残余流量不影响最终分配', () => {
+  const demands = [
+    { id: 'A', quantity: 40, resources: ['X', 'X'] },
+    { id: 'B', quantity: 100, resources: ['Y', 'Z'] },
+    { id: 'C', quantity: 20, resources: ['Y'] },
+    { id: 'D', quantity: 10, resources: ['未配置'] },
+    { id: 'E', quantity: 0, resources: ['X'] }
+  ]
+  const capacities = [
+    { id: 'X', quantity: 10 },
+    { id: 'Y', quantity: 30 },
+    { id: 'Z', quantity: 60 }
+  ]
+  const result = fairAllocate(demands, capacities)
+  const rates = [0.25, 0.75, 0.75, 0, 1]
+  result.demands.forEach((row, index) => assert.ok(Math.abs(row.rate - rates[index]) < 1e-8))
+  assert.ok(result.resources.every(row => row.allocated <= row.capacity))
+  assert.deepEqual(fairAllocate(demands, capacities), result)
+  assert.deepEqual(fairAllocate([], capacities).allocations, [])
+})
+
+test('均分后沿反向路径腾出独占资源，独立瓶颈保留原精度和分配顺序', () => {
+  const result = fairAllocate(
+    [
+      { id: 'A', quantity: 80, resources: ['x', 'y'] },
+      { id: 'B', quantity: 35, resources: ['x'] },
+      { id: 'C', quantity: 100, resources: ['z'] }
+    ],
+    [
+      { id: 'x', quantity: 45 },
+      { id: 'y', quantity: 70 },
+      { id: 'z', quantity: 30 }
+    ]
+  )
+  assert.deepEqual(result.allocations, [
+    { demandId: 'A', resourceId: 'x', quantity: 9.99999999999 },
+    { demandId: 'A', resourceId: 'y', quantity: 69.99999999993 },
+    { demandId: 'B', resourceId: 'x', quantity: 34.999999999965 },
+    { demandId: 'C', resourceId: 'z', quantity: 29.99999999017009 }
+  ])
+})

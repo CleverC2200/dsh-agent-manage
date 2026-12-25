@@ -168,9 +168,14 @@ export function solveMpsPlan(input: MpsPlanInput) {
   }[] = []
   const forecast = input.estimatedClosing
   const estimates = Map.groupBy(forecast && forecast.draftId === input.context.id && forecast.month === input.context.month ? forecast.rows : [], row => rowKey(row.base, row.code))
+  const tunnelsById = new Map(uniqueResources.filter(resource => resource.kind === 'tunnel').map(resource => [resource.id, resource]))
   const initialCandidates = new Set(candidates.filter(row => !row.month || row.month === input.context.month).map(row => rowKey(row.base, row.code)))
   const previous = new Map<string, MpsPlannedRow>()
   for (const month of reference.months.slice(0, 3)) {
+    const candidatesByCode = Map.groupBy(
+      candidates.filter(item => !item.month || item.month === month),
+      item => item.code
+    )
     const monthRows = rows.filter(row => row.month === month)
     const monthResources = uniqueResources.map((resource): ResourceSchedule => {
       const calendar = (input.productionDays ?? []).filter(row => row.base === resource.base && row.month === month)
@@ -216,7 +221,7 @@ export function solveMpsPlan(input: MpsPlanInput) {
     }
     const optionsFor = (row: MpsPlannedRow, ids: string[]) =>
       ids.flatMap(id => {
-        const resource = uniqueResources.find(item => item.id === id && item.kind === 'tunnel')
+        const resource = tunnelsById.get(id)
         if (resource && resource.base !== row.base && stoppedSuppliers.has(rowKey(resource.base, row.code))) return []
         const assigned = resource ? forming(resource.base, row.code) : null
         return assigned ? [{ resourceId: id, usage: [{ resourceId: id, share: 1 }, ...assigned] }] : []
@@ -260,9 +265,10 @@ export function solveMpsPlan(input: MpsPlanInput) {
       if (weight !== null) weights.set(row.id, weight)
       row.demandTons = row.demand === 0 ? 0 : finite(row.demand) && weight !== null ? row.demand * weight : null
       row.requiredProductionTons = row.requiredProduction === 0 ? 0 : row.requiredProduction !== null && weight !== null ? row.requiredProduction * weight : null
-      const own = [
-        ...new Set(candidates.filter(item => item.base === row.base && item.code === row.code && (!item.month || item.month === month)).map(item => item.resourceId))
-      ].filter(id => monthResources.some(resource => resource.resourceId === id && resource.base === row.base && resource.kind === 'tunnel') && capacityMap.has(id))
+      const candidatesForCode = candidatesByCode.get(row.code) ?? []
+      const own = [...new Set(candidatesForCode.filter(item => item.base === row.base).map(item => item.resourceId))].filter(
+        id => tunnelsById.get(id)?.base === row.base && capacityMap.has(id)
+      )
       const pendingAt = (base: string) =>
         reference.ruleEvaluations.filter(
           entry =>
@@ -352,9 +358,7 @@ export function solveMpsPlan(input: MpsPlanInput) {
       )
       for (const [base, path] of openPaths) paths.set(base, path)
       supplyPaths.set(row.id, paths)
-      const other = [
-        ...new Set(candidates.filter(item => item.code === row.code && (!item.month || item.month === month) && paths.has(item.base)).map(item => item.resourceId))
-      ].filter(id => capacityMap.has(id) && monthResources.some(resource => resource.resourceId === id && resource.kind === 'tunnel'))
+      const other = [...new Set(candidatesForCode.filter(item => paths.has(item.base)).map(item => item.resourceId))].filter(id => capacityMap.has(id) && tunnelsById.has(id))
       const ownReady = optionsFor(row, own).map(option => option.resourceId)
       const otherReady = optionsFor(row, other).map(option => option.resourceId)
       eligible.set(row.id, ownReady)
@@ -365,9 +369,7 @@ export function solveMpsPlan(input: MpsPlanInput) {
           ? [
               ...new Set(
                 [...transferSupplyPaths(matchingRoutes, month, row.code, row.base)]
-                  .filter(([base]) =>
-                    candidates.some(item => item.base === base && item.code === row.code && (!item.month || item.month === month) && capacityMap.has(item.resourceId))
-                  )
+                  .filter(([base]) => candidatesForCode.some(item => item.base === base && capacityMap.has(item.resourceId)))
                   .flatMap(([, path]) => path.flatMap(route => [...pendingAt(route.from), ...pendingAt(route.to)]).map(entry => `沿线约束：${entry.reason}`))
               )
             ]
@@ -420,9 +422,11 @@ export function solveMpsPlan(input: MpsPlanInput) {
       [...remainingCapacity].map(([id, quantity]) => ({ id, quantity }))
     )
     const outputs = [...local.allocations, ...supplemental.allocations]
+    const demandsById = Map.groupBy(demandRows, item => item.id)
+    const resourcesById = new Map(monthResources.map(item => [item.resourceId, item]))
     for (const allocation of outputs) {
-      const row = demandRows.find(item => item.id === allocation.demandId)
-      const resource = monthResources.find(item => item.resourceId === allocation.resourceId)
+      const row = demandsById.get(allocation.demandId)?.[0]
+      const resource = resourcesById.get(allocation.resourceId)
       const weight = weights.get(allocation.demandId)
       if (!row || !resource || weight === undefined) continue
       allocations.push({
@@ -510,15 +514,26 @@ export function solveMpsPlan(input: MpsPlanInput) {
         .filter(row => row.month === month && row.base !== row.demandBase)
         .flatMap(row => row.path.map(route => ({ month, from: route.from, to: route.to, code: row.code, quantity: row.quantity, tons: row.tons })))
     )
+    const supplyByDemand = Map.groupBy([...allocations, ...odmArrivals], item => item.rowId)
+    const productionByDemand = Map.groupBy(allocations, item => item.rowId)
+    const arrivalsByProduct = Map.groupBy(
+      odmArrivals.filter(item => item.month === month),
+      item => rowKey(item.base, item.code)
+    )
+    const productionByProduct = Map.groupBy(regularForMonth, item => rowKey(item.base, item.code))
+    const monthlyTransfers = transfers.filter(item => item.month === month)
+    const inboundByProduct = Map.groupBy(monthlyTransfers, item => rowKey(item.to, item.code))
+    const outboundByProduct = Map.groupBy(monthlyTransfers, item => rowKey(item.from, item.code))
     previous.clear()
     for (const row of monthRows) {
-      const receipts = odmArrivals.filter(item => item.month === month && item.base === row.base && item.code === row.code)
+      const productKey = rowKey(row.base, row.code)
+      const receipts = arrivalsByProduct.get(productKey) ?? []
       const arrival = receipts.reduce((sum, item) => sum + item.quantity, 0)
-      const production = allocations.filter(item => item.month === month && item.base === row.base && item.code === row.code).reduce((sum, item) => sum + item.quantity, 0)
-      const incoming = transfers.filter(item => item.month === month && item.to === row.base && item.code === row.code).reduce((sum, item) => sum + item.quantity, 0)
-      const outgoing = transfers.filter(item => item.month === month && item.from === row.base && item.code === row.code).reduce((sum, item) => sum + item.quantity, 0)
+      const production = (productionByProduct.get(productKey) ?? []).reduce((sum, item) => sum + item.quantity, 0)
+      const incoming = (inboundByProduct.get(productKey) ?? []).reduce((sum, item) => sum + item.quantity, 0)
+      const outgoing = (outboundByProduct.get(productKey) ?? []).reduce((sum, item) => sum + item.quantity, 0)
       if (!row.planMissing.length) {
-        const supplied = [...allocations, ...odmArrivals].filter(item => item.rowId === row.id)
+        const supplied = supplyByDemand.get(row.id) ?? []
         const own = supplied.filter(item => item.base === row.base).reduce((sum, item) => sum + item.quantity, 0)
         const suppliedImports = supplied.filter(item => item.base !== row.base).reduce((sum, item) => sum + item.quantity, 0)
         row.mainPlan = production
@@ -527,7 +542,7 @@ export function solveMpsPlan(input: MpsPlanInput) {
         row.transferIn = incoming + (row.existingTransferIn ?? 0)
         row.transferOut = outgoing + (row.existingTransferOut ?? 0)
         row.transfer = row.transferIn - row.transferOut
-        row.scheduledTons = allocations.filter(item => item.rowId === row.id).reduce((sum, item) => sum + item.tons, 0)
+        row.scheduledTons = (productionByDemand.get(row.id) ?? []).reduce((sum, item) => sum + item.tons, 0)
         row.unfulfilled = Math.max(0, (row.requiredProduction ?? 0) - own - suppliedImports)
         const tolerance = Math.max(1, row.requiredProduction ?? 0) * 1e-8
         if (row.unfulfilled <= tolerance) row.unfulfilled = 0
