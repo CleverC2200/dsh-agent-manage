@@ -244,9 +244,10 @@ const periodKey = (row: Pick<MpsQuantityRow, 'month' | 'base' | 'code'>) => JSON
 function groupBy<T>(rows: T[], keyOf: (row: T) => string) {
   const result = new Map<string, T[]>()
   for (const row of rows) {
-    const group = result.get(keyOf(row)) ?? []
-    group.push(row)
-    result.set(keyOf(row), group)
+    const id = keyOf(row)
+    const group = result.get(id)
+    if (group) group.push(row)
+    else result.set(id, [row])
   }
   return result
 }
@@ -284,7 +285,6 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
   const coefficientKey = (row: Pick<MpsProduct, 'base' | 'code' | 'historyCode'>, source: 'report' | 'history' = 'report') =>
     periodKey({ base: row.base, code: source === 'history' ? row.historyCode || row.code : row.code, month: input.context.month })
   const missingReport = new Set(input.report.filter(row => row.missingAsZero).map(periodKey))
-  const hasCoefficient = (product: MpsProduct, source: 'report' | 'history') => source === 'history' || reportIndex.has(coefficientKey(product))
   const indexedWeights = groupBy(input.unitWeights ?? [], key)
   const openingIndex = groupBy(input.openingInventory, key)
   const movementIndex = groupBy(input.inventoryMovements ?? [], periodKey)
@@ -601,6 +601,14 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
     const skuGroups = new Map([...materialGroups].map(([name, entries]) => [name, groupBy(entries, row => row.code)]))
     const duplicate = group.some(row => conflictingProducts.has(key(row)) || conflictingProducts.has(key({ code: row.code, base: '' })))
     const identityMissing = group.some(row => !row.base || !row.code || !row.category || !row.group)
+    const reported = new Set<MpsWorkflowRow>()
+    const missingAsZero = new Set<MpsWorkflowRow>()
+    for (const row of group) {
+      const id = coefficientKey(row)
+      if (reportIndex.has(id)) reported.add(row)
+      if (missingReport.has(id)) missingAsZero.add(row)
+    }
+    const hasCoefficient = (row: MpsWorkflowRow, source: 'report' | 'history') => source === 'history' || reported.has(row)
     let zeroReportCategory = false
     for (const source of ['report', 'history'] as const) {
       const field = source === 'report' ? 'reportQuantity' : 'historyQuantity'
@@ -627,17 +635,16 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
         ])
       )
       const largestGroup = [...groupTotals].filter((entry): entry is [string, number] => entry[1] !== null).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'en'))[0]?.[0]
+      const largestShare =
+        !issues.length && total !== null && total > 0
+          ? 1 - [...groupTotals].filter(([name, value]) => name !== largestGroup && value !== null).reduce((sum, [, value]) => sum + (value ?? 0) / total, 0)
+          : null
       for (const row of group) {
         row.missing[shareField] = [...issues, ...(row[field] === null ? ['本来源缺当前基地物料记录或数量'] : [])]
         row[shareField] = !row.missing[shareField].length && total !== null && row[field] !== null ? row[field] / total : null
         const groupTotal = groupTotals.get(row.group) ?? null
         const skuTotal = skuTotals.get(row.group)?.get(row.code) ?? null
-        const groupShare =
-          !issues.length && total !== null && total > 0 && groupTotal !== null
-            ? row.group === largestGroup
-              ? 1 - [...groupTotals].filter(([name, value]) => name !== largestGroup && value !== null).reduce((sum, [, value]) => sum + (value ?? 0) / total, 0)
-              : groupTotal / total
-            : null
+        const groupShare = !issues.length && total !== null && total > 0 && groupTotal !== null ? (row.group === largestGroup ? largestShare : groupTotal / total) : null
         const skuShare = !issues.length && groupTotal !== null && groupTotal > 0 && skuTotal !== null ? skuTotal / groupTotal : null
         const baseShare = !issues.length && skuTotal !== null && skuTotal > 0 && row[field] !== null ? row[field] / skuTotal : null
         row[source === 'report' ? 'reportLayers' : 'historyLayers'] = {
@@ -668,7 +675,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       const layers = source === 'report' ? 'reportLayers' : 'historyLayers'
       const unavailable = (row: MpsWorkflowRow) =>
         source === 'report'
-          ? missingReport.has(coefficientKey(row)) || (!reportIndex.has(coefficientKey(row)) && row.reportShare === null)
+          ? missingAsZero.has(row) || (!reported.has(row) && row.reportShare === null)
           : !historyRates && !row.historyAudit.shareZeroed && row.historyOwnQuantity === null && row.historyReferenceQuantity === null
       for (const codes of skuGroups.values()) {
         const missingGroup = [...codes.values()].every(rows => rows.every(unavailable))
@@ -687,9 +694,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
     }
     const canUseSourceFallback = !duplicate && !identityMissing && !(input.sourceIssues.report.length && input.sourceIssues.history.length)
     const sourceFallback =
-      canUseSourceFallback && (!zeroReportCategory || group.some(row => row.historyShare === null))
-        ? splitSourceFallback(group, row => missingReport.has(coefficientKey(row)))
-        : null
+      canUseSourceFallback && (!zeroReportCategory || group.some(row => row.historyShare === null)) ? splitSourceFallback(group, row => missingAsZero.has(row)) : null
     for (const row of group) {
       if (zeroReportCategory) {
         row.reportShare = 0
@@ -772,8 +777,9 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       last.demand = safe(category.quantity - group.filter(row => row !== last).reduce((sum, row) => sum + (row.demand ?? 0), 0))
     }
   }
+  const rowsByMonth = new Map([...groupBy(rows, row => row.month)].map(([month, entries]) => [month, groupBy(entries, row => row.category)]))
   for (const category of categoryRows) {
-    const members = rows.filter(row => row.month === category.month && row.category === category.category)
+    const members = rowsByMonth.get(category.month)?.get(category.category) ?? []
     if (!members.length) continue
     const delisted = members.filter(row => row.delisted)
     if (delisted.length && category.month === input.context.month) {
@@ -826,8 +832,9 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
         missing: { ...row.missing, demand: demand === null ? ['第四月需求参考缺项'] : [] }
       }
     })
+  const referencesByCategory = groupBy(referenceRows, row => row.category)
   for (const category of categoryRows.filter(category => category.month === months[3])) {
-    const group = referenceRows.filter(row => row.category === category.category)
+    const group = referencesByCategory.get(category.category) ?? []
     applyQuantityEdits(category, group)
   }
   for (const row of [...rows, ...referenceRows]) {
@@ -839,7 +846,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
     row.missing.demand = []
   }
   for (const category of categoryRows) {
-    const members = [...rows, ...referenceRows].filter(row => row.month === category.month && row.category === category.category)
+    const members = category.month === months[3] ? (referencesByCategory.get(category.category) ?? []) : (rowsByMonth.get(category.month)?.get(category.category) ?? [])
     if (members.some(row => row.delisted) && (members.every(row => row.delisted) || members.some(row => row.quantityAdjusted))) {
       category.quantity = quantity(members.map(row => ({ quantity: row.demand })))
       category.systemQuantity = quantity(members.map(row => ({ quantity: row.systemDemand })))
@@ -857,15 +864,25 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       row.groupShare = category.quantity === null || groupTotal === null ? null : category.quantity === 0 ? 0 : groupTotal / category.quantity
     }
   }
+  const daysByBase = new Map<string, Map<string, MpsQuantity>>()
   const productionDays = (base: string, month: string) => {
+    let byMonth = daysByBase.get(base)
+    if (!byMonth) {
+      byMonth = new Map()
+      daysByBase.set(base, byMonth)
+    }
+    const known = byMonth.get(month)
+    if (known !== undefined) return known
     const matches = (input.productionDays ?? []).filter(row => row.base === base && row.month === month)
     const value = matches[0]?.days ?? null
-    return ruleProductionDays(
+    const days = ruleProductionDays(
       matches.length === 1 && finite(value) && value >= 0 && value <= (calendarDays.get(month) ?? daysInMonth(month)) ? value : null,
       base,
       month,
       resolvedRules.rules
     )
+    byMonth.set(month, days)
+    return days
   }
   const rowIndex = groupBy([...rows, ...referenceRows], periodKey)
   for (const row of rows) {
@@ -942,16 +959,18 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
   }
   const resources = groupBy(input.resources ?? [], resource => resource.id)
   const allocations = input.resourceAssignments ?? []
+  const resourcesByBase = groupBy([...resources.values()].flat(), resource => resource.base)
+  const assignmentsByRow = groupBy(allocations, periodKey)
   const invalidAssignments = new Map<string, Set<MpsResource['kind'] | 'unknown'>>()
   for (const row of rows) {
     const invalidKinds = new Set<MpsResource['kind'] | 'unknown'>()
     invalidAssignments.set(row.id, invalidKinds)
+    const rowAssignments = assignmentsByRow.get(periodKey(row)) ?? []
+    const localResources = resourcesByBase.get(row.base) ?? []
     for (const kind of ['tunnel', 'forming'] as const) {
-      const candidates = [...resources.values()].flat().filter(resource => resource.base === row.base && resource.kind === kind)
+      const candidates = localResources.filter(resource => resource.kind === kind)
       if (kind === 'forming' && !candidates.length) continue
-      const assigned = allocations.filter(
-        assignment => assignment.month === row.month && key(assignment) === key(row) && candidates.some(resource => resource.id === assignment.resourceId)
-      )
+      const assigned = rowAssignments.filter(assignment => candidates.some(resource => resource.id === assignment.resourceId))
       const total = assigned.reduce((sum, assignment) => sum + assignment.share, 0)
       const valid =
         candidates.length > 0 &&
@@ -964,12 +983,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
         row.missing.resourceAssignments.push(`${kind === 'tunnel' ? '隧道' : '成型机'}资源缺失、重复或未明确分配，不能认定全约束通过`)
       }
     }
-    const unknown = allocations.some(
-      assignment =>
-        assignment.month === row.month &&
-        key(assignment) === key(row) &&
-        !(input.resources ?? []).some(resource => resource.id === assignment.resourceId && resource.base === row.base)
-    )
+    const unknown = rowAssignments.some(assignment => !localResources.some(resource => resource.id === assignment.resourceId))
     if (unknown) {
       invalidKinds.add('unknown')
       row.missing.resourceAssignments.push('资源分配指向未知资源或其他基地')
@@ -995,7 +1009,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
         if (row.requiredProductionTons === null) missing.push(`${row.code} 所需生产吨数未知`)
       }
       const quantities = applicable.map(row => {
-        const assigned = allocations.filter(assignment => assignment.month === month && key(assignment) === key(row) && assignment.resourceId === resource.id)
+        const assigned = (assignmentsByRow.get(periodKey(row)) ?? []).filter(assignment => assignment.resourceId === resource.id)
         const assignedShare = assigned.reduce((sum, assignment) => sum + assignment.share, 0)
         return { quantity: row.requiredProductionTons !== null ? safe(row.requiredProductionTons * assignedShare) : null }
       })
