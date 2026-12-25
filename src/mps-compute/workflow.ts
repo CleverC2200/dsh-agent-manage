@@ -274,6 +274,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
   }
   const adjustmentIssues: string[] = []
   const months = Array.from({ length: 4 }, (_, offset) => monthOffset(input.context.month, offset))
+  const calendarDays = new Map(months.map(month => [month, daysInMonth(month)]))
   const resolvedRules = resolveMpsRules(input, months.slice(0, 3))
   const reportIndex = groupBy(input.report, periodKey)
   const historyRates = input.historyRatios && historyRatioLookup(input.historyRatios)
@@ -281,7 +282,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
   const historyIndex = groupBy(input.history.filter(historyPool.includes), periodKey)
   const classifyHistory = historyClassification(input.context.month, input.historyPeriods ?? [], input.historyAsOfMonth, historyPool.includes)
   const coefficientKey = (row: Pick<MpsProduct, 'base' | 'code' | 'historyCode'>, source: 'report' | 'history' = 'report') =>
-    periodKey({ ...row, code: source === 'history' ? row.historyCode || row.code : row.code, month: input.context.month })
+    periodKey({ base: row.base, code: source === 'history' ? row.historyCode || row.code : row.code, month: input.context.month })
   const missingReport = new Set(input.report.filter(row => row.missingAsZero).map(periodKey))
   const hasCoefficient = (product: MpsProduct, source: 'report' | 'history') => source === 'history' || reportIndex.has(coefficientKey(product))
   const indexedWeights = groupBy(input.unitWeights ?? [], key)
@@ -415,11 +416,13 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
     category.adjusted = true
     category.missing = category.quantity === null ? ['基地SKU需求存在缺项，完整合计未知'] : []
   }
-  const rows: MpsWorkflowRow[] = months.slice(0, 3).flatMap(month =>
+  const rows: MpsWorkflowRow[] = months.slice(0, 3).flatMap((month, monthIndex) =>
     (productsByMonth.get(month) ?? []).map(product => {
       const historyClassification = classifyHistory(product)
-      const reportQuantity = quantity(reportIndex.get(coefficientKey(product)) ?? [])
-      const ownHistory = historyIndex.get(coefficientKey(product)) ?? []
+      const coefficient = coefficientKey(product)
+      const identity = key(product)
+      const reportQuantity = quantity(reportIndex.get(coefficient) ?? [])
+      const ownHistory = historyIndex.get(coefficient) ?? []
       const replacementHistory = product.historyCode && product.historyCode !== product.code ? (historyIndex.get(coefficientKey(product, 'history')) ?? []) : []
       const historyOwnQuantity = quantity(ownHistory)
       const historyReferenceQuantity = replacementHistory.length
@@ -446,7 +449,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
           : historyOwnCalculationQuantity + historyReferenceCalculationQuantity * (historyFactor ?? 0)
       const historyQuantity = finite(totalHistory) ? totalHistory : null
       if (!historyMissing.length && historyQuantity === null) historyMissing.push('自身与替换品历史合计超出可靠计算范围')
-      const openingRows = openingIndex.get(key(product)) ?? []
+      const openingRows = openingIndex.get(identity) ?? []
       const openingInventory = month === input.context.month ? quantity(openingRows, true) : null
       const rawOpeningInventory =
         month === input.context.month
@@ -455,7 +458,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
               true
             )
           : null
-      const movements = movementIndex.get(periodKey({ ...product, month })) ?? []
+      const movements = movementIndex.get(periodKey({ base: product.base, code: product.code, month })) ?? []
       const movement = (field: 'productionInbound' | 'inTransitInbound' | 'transferIn' | 'transferOut') =>
         movements.length
           ? quantity(
@@ -467,7 +470,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
       const sourceTarget = inventoryTarget({ base: product.base, code: product.code, month })
       const baseSafetyDays = days.length === 1 && finite(days[0].days) && days[0].days >= 0 ? days[0].days : null
       const turnover = turnoverPolicy(product)
-      const manual = manualTurnoverIndex.get(key(product)) ?? []
+      const manual = manualTurnoverIndex.get(identity) ?? []
       const manualDays = manual.length === 1 && finite(manual[0].days) && manual[0].days >= 0 ? manual[0].days : null
       const maintainedDays = turnover.sourceDays ?? manualDays
       const defaultToZero =
@@ -490,16 +493,16 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
                 : !input.requireSourceTurnoverDays && baseSafetyDays !== null
                   ? 'base-policy'
                   : 'missing'
-      const delisted = delistedIndex.get(key(product))
+      const delisted = delistedIndex.get(identity)
       const validDaily = delisted?.dailyShipment != null && finite(delisted.dailyShipment) && delisted.dailyShipment >= 0
-      const capacities = (capacityIndex.get(key(product)) ?? []).map(row => ({ ...row, missing: [...row.missing] }))
+      const capacities = (capacityIndex.get(identity) ?? []).map(row => ({ ...row, missing: [...row.missing] }))
       return {
         ...product,
         existingProductionInbound: movement('productionInbound'),
         existingInTransitInbound: movement('inTransitInbound'),
         existingTransferIn: movement('transferIn'),
         existingTransferOut: movement('transferOut'),
-        delisted: delistedIndex.has(key(product)),
+        delisted: delistedIndex.has(identity),
         automaticDemandStopped: false,
         delistedDemandAdjustment: null,
         shipmentReference: null,
@@ -533,8 +536,8 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
         },
         evaluation: 'unconstrained',
         nextMonthDemand: null,
-        nextMonth: monthOffset(month, 1),
-        nextMonthDays: daysInMonth(monthOffset(month, 1)),
+        nextMonth: months[monthIndex + 1],
+        nextMonthDays: calendarDays.get(months[monthIndex + 1])!,
         requiredProduction: null,
         projectedClosing: null,
         requiredProductionTons: null,
@@ -596,7 +599,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
     if (!group.length) return
     const materialGroups = groupBy(group, row => row.group)
     const skuGroups = new Map([...materialGroups].map(([name, entries]) => [name, groupBy(entries, row => row.code)]))
-    const duplicate = group.some(row => conflictingProducts.has(key(row)) || conflictingProducts.has(key({ ...row, base: '' })))
+    const duplicate = group.some(row => conflictingProducts.has(key(row)) || conflictingProducts.has(key({ code: row.code, base: '' })))
     const identityMissing = group.some(row => !row.base || !row.code || !row.category || !row.group)
     let zeroReportCategory = false
     for (const source of ['report', 'history'] as const) {
@@ -847,18 +850,22 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
     category.unallocatedQuantity = category.quantity === null ? null : Math.max(0, category.quantity - allocated)
     if (category.unallocatedQuantity !== null && category.unallocatedQuantity > 1e-8) category.missing.push(`尚有${category.unallocatedQuantity}件大类需求未分配`)
     if (!category.adjusted) continue
-    const group = [...rows, ...referenceRows].filter(row => row.month === category.month && row.category === category.category)
-    for (const row of group) {
+    const demandByGroup = new Map([...groupBy(members, row => row.group)].map(([name, entries]) => [name, quantity(entries.map(row => ({ quantity: row.demand })))]))
+    for (const row of members) {
       row.share = row.automaticDemandStopped ? 0 : category.quantity === null || row.demand === null ? null : category.quantity === 0 ? 0 : row.demand / category.quantity
-      const members = group.filter(member => member.group === row.group)
-      const groupTotal = quantity(members.map(member => ({ quantity: member.demand })))
+      const groupTotal = demandByGroup.get(row.group) ?? null
       row.groupShare = category.quantity === null || groupTotal === null ? null : category.quantity === 0 ? 0 : groupTotal / category.quantity
     }
   }
   const productionDays = (base: string, month: string) => {
     const matches = (input.productionDays ?? []).filter(row => row.base === base && row.month === month)
     const value = matches[0]?.days ?? null
-    return ruleProductionDays(matches.length === 1 && finite(value) && value >= 0 && value <= daysInMonth(month) ? value : null, base, month, resolvedRules.rules)
+    return ruleProductionDays(
+      matches.length === 1 && finite(value) && value >= 0 && value <= (calendarDays.get(month) ?? daysInMonth(month)) ? value : null,
+      base,
+      month,
+      resolvedRules.rules
+    )
   }
   const rowIndex = groupBy([...rows, ...referenceRows], periodKey)
   for (const row of rows) {
@@ -887,7 +894,7 @@ export function computeMpsWorkflow(input: MpsWorkflowInput) {
           : '推导目标库存超出有效范围'
     )
     if (row.month !== input.context.month) {
-      const previous = rowIndex.get(periodKey({ month: monthOffset(row.month, -1), base: row.base, code: row.code }))?.[0]
+      const previous = rowIndex.get(periodKey({ month: months[months.indexOf(row.month) - 1], base: row.base, code: row.code }))?.[0]
       row.rawOpeningInventory = previous?.projectedClosing ?? null
       row.openingInventory = row.rawOpeningInventory === null ? null : Math.max(0, row.rawOpeningInventory)
     }

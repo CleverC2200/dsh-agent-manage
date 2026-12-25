@@ -46,8 +46,10 @@ export function historyClassification(month: string, periods: MpsHistoryPeriod[]
     if (previous) return previous
     const replacement = Boolean(product.historyCode && product.historyCode !== product.code && includes({ ...product, code: product.historyCode }))
     const factor = product.historyFactor === undefined ? 1 : product.historyFactor
-    const read = (period: ReturnType<typeof indexed.get>, code: string) => {
-      const rows = period?.indexed.get(JSON.stringify([product.base, code])) ?? []
+    const ownKey = JSON.stringify([product.base, product.code])
+    const referenceKey = replacement ? JSON.stringify([product.base, product.historyCode || product.code]) : null
+    const read = (period: ReturnType<typeof indexed.get>, identity: string) => {
+      const rows = period?.indexed.get(identity) ?? []
       if (!period || period.status === 'failed' || period.status === 'unread') return null
       if (!rows.length && period.status !== 'ready') return null
       if (!rows.every(row => valid(row.quantity))) return null
@@ -56,8 +58,8 @@ export function historyClassification(month: string, periods: MpsHistoryPeriod[]
     }
     const window = months.map(month => {
       const period = indexed.get(month)
-      const ownQuantity = read(period, product.code)
-      const referenceQuantity = replacement ? read(period, product.historyCode || product.code) : null
+      const ownQuantity = read(period, ownKey)
+      const referenceQuantity = referenceKey === null ? null : read(period, referenceKey)
       const quantity =
         ownQuantity !== null && (!replacement || (referenceQuantity !== null && valid(factor))) ? ownQuantity + (replacement ? (referenceQuantity ?? 0) * (factor ?? 0) : 0) : null
       const reasons = [
