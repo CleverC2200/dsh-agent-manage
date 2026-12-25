@@ -2751,3 +2751,24 @@ test('基地历史占比截尾仅在同一源分母与数量完整对平时恢�
   sample.historyRatios.push({ ...sample.historyRatios[2] })
   assert.ok(run().every(r => r.demand === 0))
 })
+
+test('不同满足率分轮固定时，试算残余流量不影响最终分配', () => {
+  const demands = [
+    { id: 'A', quantity: 40, resources: ['X', 'X'] },
+    { id: 'B', quantity: 100, resources: ['Y', 'Z'] },
+    { id: 'C', quantity: 20, resources: ['Y'] },
+    { id: 'D', quantity: 10, resources: ['未配置'] },
+    { id: 'E', quantity: 0, resources: ['X'] }
+  ]
+  const capacities = [
+    { id: 'X', quantity: 10 },
+    { id: 'Y', quantity: 30 },
+    { id: 'Z', quantity: 60 }
+  ]
+  const result = fairAllocate(demands, capacities)
+  const rates = [0.25, 0.75, 0.75, 0, 1]
+  result.demands.forEach((row, index) => assert.ok(Math.abs(row.rate - rates[index]) < 1e-8))
+  assert.ok(result.resources.every(row => row.allocated <= row.capacity))
+  assert.deepEqual(fairAllocate(demands, capacities), result)
+  assert.deepEqual(fairAllocate([], capacities).allocations, [])
+})

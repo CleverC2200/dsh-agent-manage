@@ -9,17 +9,20 @@ export interface FairCapacity {
 }
 type Edge = { to: number; reverse: number; capacity: number; original: number }
 
-function allocate(demands: FairDemand[], capacities: FairCapacity[], targets: number[]) {
+function allocationNetwork(demands: FairDemand[], capacities: FairCapacity[]) {
   const sink = demands.length + capacities.length + 1
   const graph: Edge[][] = Array.from({ length: sink + 1 }, () => [])
+  const reverseEdges: Edge[] = []
   const add = (from: number, to: number, capacity: number) => {
     const edge = { to, reverse: graph[to].length, capacity, original: capacity }
     graph[from].push(edge)
-    graph[to].push({ to: from, reverse: graph[from].length - 1, capacity: 0, original: 0 })
+    const reverse = { to: from, reverse: graph[from].length - 1, capacity: 0, original: 0 }
+    graph[to].push(reverse)
+    reverseEdges.push(reverse)
     return edge
   }
   const capacityIndex = new Map(capacities.map((resource, index) => [resource.id, demands.length + 1 + index]))
-  const sourceEdges = demands.map((demand, index) => add(0, index + 1, targets[index]))
+  const sourceEdges = demands.map((_, index) => add(0, index + 1, 0))
   const assignments = demands.flatMap((demand, index) => {
     const eligible = [...new Set(demand.resources)].flatMap(resourceId => {
       const target = capacityIndex.get(resourceId)
@@ -28,31 +31,35 @@ function allocate(demands: FairDemand[], capacities: FairCapacity[], targets: nu
     return eligible.map(({ resourceId, target }) => ({
       demandId: demand.id,
       resourceId,
-      limit: targets[index],
-      edge: add(index + 1, target, targets[index] / eligible.length)
+      index,
+      count: eligible.length,
+      edge: add(index + 1, target, 0)
     }))
   })
-  capacities.forEach((resource, index) => add(demands.length + 1 + index, sink, resource.quantity))
+  const sinks = capacities.map((resource, index) => add(demands.length + 1 + index, sink, resource.quantity))
   const tolerance =
     Math.max(
       1,
       demands.reduce((sum, row) => sum + row.quantity, 0)
     ) * 1e-12
+  const level = new Int32Array(graph.length)
+  const next = new Int32Array(graph.length)
+  const queue = new Int32Array(graph.length)
   const fill = () => {
     while (true) {
-      const level = Array<number>(graph.length).fill(-1)
+      level.fill(-1)
       level[0] = 0
-      const queue = [0]
-      for (let position = 0; position < queue.length; position++) {
+      let tail = 1
+      for (let position = 0; position < tail; position++) {
         for (const edge of graph[queue[position]]) {
           if (edge.capacity > tolerance && level[edge.to] < 0) {
             level[edge.to] = level[queue[position]] + 1
-            queue.push(edge.to)
+            queue[tail++] = edge.to
           }
         }
       }
       if (level[sink] < 0) break
-      const next = Array<number>(graph.length).fill(0)
+      next.fill(0)
       const send = (node: number, amount: number): number => {
         if (node === sink) return amount
         for (; next[node] < graph[node].length; next[node]++) {
@@ -72,32 +79,30 @@ function allocate(demands: FairDemand[], capacities: FairCapacity[], targets: nu
       }
     }
   }
-  fill()
-  if (sourceEdges.some(edge => edge.capacity > tolerance)) {
-    for (const { edge, limit } of assignments) {
-      edge.capacity += limit - edge.original
-      edge.original = limit
-    }
+  const run = (targets: number[]) => {
+    for (const edge of reverseEdges) edge.capacity = 0
+    for (const edge of sinks) edge.capacity = edge.original
+    for (let index = 0; index < sourceEdges.length; index++) sourceEdges[index].capacity = targets[index]
+    for (const { edge, index, count } of assignments) edge.capacity = edge.original = targets[index] / count
     fill()
-  }
-  const reachable = new Set([0])
-  const queue = [0]
-  for (let position = 0; position < queue.length; position++) {
-    for (const edge of graph[queue[position]]) {
-      if (edge.capacity > tolerance && !reachable.has(edge.to)) {
-        reachable.add(edge.to)
-        queue.push(edge.to)
+    if (sourceEdges.some(edge => edge.capacity > tolerance)) {
+      for (const { edge, index } of assignments) {
+        edge.capacity += targets[index] - edge.original
+        edge.original = targets[index]
       }
+      fill()
     }
+    return sourceEdges.every(edge => edge.capacity <= tolerance)
   }
   return {
-    feasible: sourceEdges.every(edge => edge.capacity <= tolerance),
-    blocked: new Set(demands.filter((_, index) => reachable.has(index + 1)).map(row => row.id)),
-    assignments: assignments.map(({ demandId, resourceId, edge }) => ({
-      demandId,
-      resourceId,
-      quantity: Math.max(0, edge.original - edge.capacity)
-    }))
+    run,
+    blocked: (index: number) => level[index + 1] >= 0,
+    allocations: () =>
+      assignments.map(({ demandId, resourceId, edge }) => ({
+        demandId,
+        resourceId,
+        quantity: Math.max(0, edge.original - edge.capacity)
+      }))
   }
 }
 
@@ -109,43 +114,29 @@ export function fairAllocate(rawDemands: FairDemand[], rawCapacities: FairCapaci
   const demands = rawDemands.filter(row => row.quantity > 0).toSorted((a, b) => a.id.localeCompare(b.id))
   const capacities = rawCapacities.toSorted((a, b) => a.id.localeCompare(b.id))
   const fixed = new Map<string, number>()
-  let result = allocate(
-    demands,
-    capacities,
-    demands.map(() => 0)
-  )
+  const network = allocationNetwork(demands, capacities)
   let floor = 0
   while (fixed.size < demands.length) {
     const targets = (rate: number) => demands.map(row => fixed.get(row.id) ?? row.quantity * rate)
-    const complete = allocate(demands, capacities, targets(1))
-    if (complete.feasible) {
-      result = complete
-      break
-    }
+    if (network.run(targets(1))) break
     let low = floor
     let high = 1
     for (let iteration = 0; iteration < 42; iteration++) {
       const middle = (low + high) / 2
-      if (allocate(demands, capacities, targets(middle)).feasible) low = middle
+      if (network.run(targets(middle))) low = middle
       else high = middle
     }
     const rate = Math.max(floor, low - 1e-10)
-    result = allocate(demands, capacities, targets(rate))
-    const cut = allocate(demands, capacities, targets(Math.min(1, high + 1e-8)))
-    const blocked = demands.filter(row => !fixed.has(row.id) && cut.blocked.has(row.id))
+    network.run(targets(Math.min(1, high + 1e-8)))
+    const blocked = demands.filter((row, index) => !fixed.has(row.id) && network.blocked(index))
     if (!blocked.length) throw Error('公平分配未找到有效产能瓶颈')
     blocked.forEach(row => fixed.set(row.id, row.quantity * rate))
     floor = rate
   }
-  if (fixed.size === demands.length)
-    result = allocate(
-      demands,
-      capacities,
-      demands.map(row => fixed.get(row.id) ?? 0)
-    )
+  if (fixed.size === demands.length) network.run(demands.map(row => fixed.get(row.id) ?? 0))
   const remaining = new Map(capacities.map(row => [row.id, row.quantity]))
   const remainingDemand = new Map(demands.map(row => [row.id, row.quantity]))
-  const allocations = result.assignments.flatMap(row => {
+  const allocations = network.allocations().flatMap(row => {
     const capacity = remaining.get(row.resourceId) ?? 0
     const demand = remainingDemand.get(row.demandId) ?? 0
     const quantity = Math.min(row.quantity, capacity, demand) * (1 - 1e-12)

@@ -189,14 +189,20 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
     ]
     return { ...row, name: productsByPair.get(JSON.stringify([row.base, row.code]))?.name ?? row.name, odm: odmCodes.has(row.code), resourceIds }
   })
+  const allocationsByDemand = Map.groupBy(allocations, row => JSON.stringify([row.month, row.demandBase, row.code]))
   const allocatedDemand = localProducts.map(row => {
-    const assigned = allocations.filter(allocation => allocation.month === row.month && allocation.demandBase === row.base && allocation.code === row.code)
+    const assigned = allocationsByDemand.get(JSON.stringify([row.month, row.base, row.code])) ?? []
     const quantity = assigned.reduce((total, allocation) => total + allocation.quantity, 0)
     return { row, unallocated: row.demand === null ? null : Math.max(0, row.demand - quantity) }
   })
   const sourceSeries = (input.tunnelSeries ?? []).map(row => ({ ...row, resourceId: resourceAliases.get(row.resourceId) ?? row.resourceId }))
+  const capacityByProduct = Map.groupBy(input.capacities, row => JSON.stringify([row.base, row.code]))
+  const productsByMonth = Map.groupBy(
+    localProducts.filter(row => !row.odm),
+    row => row.month
+  )
   const tunnelSeries = lines.flatMap(line => {
-    const eligible = localProducts.filter(row => row.month === line.month && !row.odm && row.resourceIds.includes(line.resourceId))
+    const eligible = (productsByMonth.get(line.month) ?? []).filter(row => row.resourceIds.includes(line.resourceId))
     const defined = sourceSeries.filter(row => row.resourceId === line.resourceId && eligible.some(product => row.codes.includes(product.code)))
     const series = defined.length
       ? [...new Set(defined.map(row => row.series))].map(name => {
@@ -209,8 +215,8 @@ export function buildCapacityReport(input: MpsPlanInput, plan: ReturnType<typeof
           const values = [
             ...new Set(
               products.flatMap(product =>
-                input.capacities
-                  .filter(capacity => capacity.base === line.base && capacity.code === product.code && capacity.line === [line.workshop, line.tunnel].filter(Boolean).join(' / '))
+                (capacityByProduct.get(JSON.stringify([line.base, product.code])) ?? [])
+                  .filter(capacity => capacity.line === [line.workshop, line.tunnel].filter(Boolean).join(' / '))
                   .map(capacity => capacity.dailyPieces)
               )
             )
