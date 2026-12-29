@@ -211,7 +211,8 @@ async function collect(day,call,signal,cache=new Map()){
    Object.assign(m,{previousRange,previous:previous.value,comparable:!m.sample&&!previous.sample})
   }catch(e){fail(name,'比较期',e)}
   try{
-   const data=await pages(b,fields(name),m.range,stock)
+   const keys=sales&&b.has('region_name')?['region_name',...fields(name)]:fields(name)
+   const data=await pages(b,keys,m.range,stock)
    const result=group({metric:name,data,day:period.day,cadence:'daily'})
    if(!sales&&name!=='准交率'){
     requireOk(stock?b.additive!==false:b.additive===true,'分组口径不可加')
