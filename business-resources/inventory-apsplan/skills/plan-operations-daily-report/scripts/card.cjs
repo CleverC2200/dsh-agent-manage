@@ -1,5 +1,5 @@
 const path=require('node:path')
-const {display,tasks}=require('./daily.cjs')
+const {display,tasks,rankingLayout}=require('./daily.cjs')
 const {createCanvas,GlobalFonts}=require(require.resolve('@napi-rs/canvas',{paths:[__dirname,path.join(require('node:os').homedir(),'.cache','codex-runtimes','codex-primary-runtime','dependencies','node')]}))
 module.exports=function render(input,facts,counts){
  facts=display(facts)
@@ -40,30 +40,36 @@ module.exports=function render(input,facts,counts){
  }
  const items=facts.map(f=>{
    const summary=lines(input.insights[f.name],700)
-   const entries=f.top.map(r=>lines(r.label,104))
-   const height=entries.length?33+Math.max(...entries.map(a=>a.length))*18:30
-   return {f,summary,entries,height}
+   const {label,columns,rows}=rankingLayout(f)
+   const height=rows?rows*43-7:f.complete?0:30
+   return {f,summary,label,columns,height}
  })
  const actions=tasks.map(k=>[k,lines(input.actions[k],686)])
  const ah=24+actions.reduce((n,[,l])=>n+8+23*l.length,0)
- const h=94+items.reduce((n,t)=>n+24+23*t.summary.length+t.height,0)+ah+18
+ const h=94+items.reduce((n,t)=>n+24+23*Math.max(2,t.summary.length)+t.height,0)+ah+18
  box(32,162,896,h,'white','#efcdd2')
  text('AI 洞察',52,188,16,red,true)
  text('满足率、准交率从低到高，其余从高到低，仅供核查',908,188,13,muted,false,450,true)
  text(input.headline,52,223,24,dark,true,850)
  let y=256
- for(const {f,summary,entries,height} of items){
+ for(const {f,summary,label,columns,height} of items){
    text(f.name,52,y+10,15,dark,true,148)
+   text(f.threshold,52,y+32,13,muted,false,148)
+   if(summary.length===1)y+=11.5
    for(const line of summary){text(line,208,y+10,15,gray,false,700);y+=23}
+   if(summary.length===1)y+=11.5
    y+=4
-   text(f.dimension+' · Top 5',52,y+height/2,13,muted,false,146)
-   if(!entries.length)text(f.reason,208,y+height/2,14,muted,false,696)
-   entries.forEach((label,i)=>{
-     const x=208+i*141
-     box(x,y,135,height,'#f6f7fa',null,6)
-     text('0'+(i+1),x+7,y+15,11,i?muted:red,true)
-     label.forEach((line,j)=>text(line,x+27,y+15+j*18,13,gray,false,103))
-     text(f.top[i].value.toFixed(2)+f.unit,x+27,y+height-14,15,dark,true,100)
+   if(f.top.length)text(label,52,y+18,12,muted,false,146)
+   else if(!f.complete)text(f.reason,208,y+height/2,14,muted,false,696)
+   const width=(700-(columns-1)*7)/columns
+   f.top.forEach((row,i)=>{
+     const x=208+(i%columns)*(width+7),cy=y+Math.floor(i/columns)*43+18
+     const value=row.value.toFixed(2)+f.unit
+     box(x,cy-18,width,36,'#f5f7fa',null,6)
+     text('0'+(i+1),x+9,cy,11,i?muted:red,true)
+     text(value,x+width-9,cy,15,dark,true,76,true)
+     const reserved=Math.min(76,g.measureText(value).width)
+     text(row.label,x+29,cy,13,gray,false,width-44-reserved)
    })
    y+=height+10
    if(f!==facts.at(-1))box(52,y,856,1,border,null,0)

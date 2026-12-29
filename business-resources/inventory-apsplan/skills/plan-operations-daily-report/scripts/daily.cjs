@@ -8,6 +8,33 @@ const date=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&new Date(x).toIS
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const {periods}=require('./periods.cjs')
 const formatQuantity = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3})
+function rankingLayout(f){
+ const label=f.name==='60天以上货龄占比'?'问题区域或品类'+(f.dimension.includes('样本')?'（样本）':''):f.dimension+' · Top 5'
+ const longest=Math.max(0,...f.top.map(r=>Array.from(r.label.replace(' / ','/')).length))
+ let columns=3
+ if(f.top.length===4)columns=longest<=5?4:2
+ if(longest>9)columns=longest>17?1:2
+ return {label,columns,rows:Math.ceil(f.top.length/columns)}
+}
+function targetRule(target){
+ const hit=String(target||'').trim().match(/^(>=|<=|[<>≤≥])\s*(\d+(?:\.\d+)?)\s*(?:%|天)?$/)
+ if(!hit)return null
+ const limit=Number(hit[2])
+ return value=>({'>':value>limit,'<':value<limit,'≥':value>=limit,'<=':value<=limit,'≤':value<=limit,'>=':value>=limit})[hit[1]]
+}
+function screenGroups(m,rows){
+ const reference=targetRule(m.target)
+ let independent=0,referenced=0
+ const selected=rows.filter(row=>{
+  if(m.groupTargets===true&&(!m.sample||reference)&&typeof row.failed==='boolean'){independent++;return row.failed}
+  const local=targetRule(row.target)
+  if(local){independent++;return !local(row.value)}
+  if(reference){referenced++;return !reference(row.value)}
+  return true
+ })
+ const screening=independent>0&&independent===rows.length?'分组阈值':independent?'混合口径':referenced?'全国参考线':'风险排序'
+ return {selected,screening}
+}
 function quantities(name,metric){
  const {numerator:n,denominator:d,pending}=metric
  const orders=name==='准交率'
@@ -64,16 +91,18 @@ function build(input){
  const sample=status==='仅样本'||m.groupSample===true
  const complete=valid&&(!m.groupDay||m.groupDay===day)&&m.complete===true&&!!m.dimension
  const dimension=expected+(sample&&!m.dimension?.includes('样本')?'（样本）':'')
- const watch=sample || m.groupTargets!==true || (complete && rows.some(r=>typeof r.failed!=="boolean"))
- const top=complete?rows.filter(r=>watch||r.failed===true).sort((a,b)=>
+ const {selected,screening}=screenGroups(m,complete?rows:[])
+ const suppressed=complete&&rows.length>0&&selected.length===0
+ const top=selected.sort((a,b)=>
   (low?a.value-b.value:b.value-a.value)||(b.denominator??0)-(a.denominator??0)||
   a.name.localeCompare(b.name,'zh-CN')||(a.path||'').localeCompare(b.path||'','zh-CN')
- ).slice(0,5).map(row=>({...row,label:[row.path,row.name].filter(Boolean).join(' / ')})):[]
+ ).slice(0,5).map(row=>({...row,label:[row.path,row.name].filter(Boolean).join(' / ')}))
  const msg=String(m.reason||'')
- const reason=complete?(watch?'暂无可核查记录':'无未达项'):msg.includes('SEMANTIC_MISMATCH')?'指标口径校验失败，暂不排名':msg.includes('MEMBER_MISSING')?'缺少基地字段，无法核实分组排名':msg.includes('NOT_PUBLISHED')?'指标尚未发布，暂无快照':msg.length>32?'明细不完整，暂不排名':msg||'明细不完整，暂不排名'
+ const reason=complete?(rows.length?'无越线分组':'筛选后无有效分组'):msg.includes('SEMANTIC_MISMATCH')?'指标口径校验失败，暂不排名':msg.includes('MEMBER_MISSING')?'缺少基地字段，无法核实分组排名':msg.includes('NOT_PUBLISHED')?'指标尚未发布，暂无快照':msg.length>32?'明细不完整，暂不排名':msg||'明细不完整，暂不排名'
  const amounts=quantities(name,valid?m:{})
  const details=amounts.map(({label,text})=>'<div><dt>'+label+'</dt><dd>'+text+'</dd></div>').join('')
- facts.push({complete,reason,name,status,value:valid?v:null,delta,unit,dimension,watch,top,stock,amounts})
+ const threshold=m.target?'安全阈值 '+m.target.replace(/^([<>≤≥]=?)\s*/,'$1 ').replace(/\s*天$/,' 天'):'安全阈值待确认'
+ facts.push({complete,reason,name,status,value:valid?v:null,delta,unit,dimension,watch:sample||screening!=='分组阈值',screening,eligible:complete?selected.length:null,threshold,top,stock,amounts,suppressed})
  return '<article><div>'+name+'<i class="'+(status==='达标'?'':status==='未达'?'bad':'na')+'">'+status+'</i></div><div><span><strong>'+(valid?v.toFixed(2):'—')+'</strong> '+unit+'</span><small>目标 '+esc(m.target||'待确认')+'</small></div><div>'+period.compare+'<span>'+delta+'</span></div><div>'+(stock?'快照日':'累计区间')+'<span>'+esc(stock?m.snapshot||'—':period.orders.map(x=>x.slice(5)).join(' 至 '))+'</span></div><dl class="amounts">'+details+'</dl></article>'
  })
  const counts=Object.entries(count).filter(([,n])=>n).map(([s,n])=>n+' 项'+s).join('　·　')
@@ -81,7 +110,9 @@ function build(input){
 
  const parts=display(facts).map(f=>{
   const entries=f.top.map((r,i)=>'<li><span>'+String(i+1).padStart(2,'0')+'</span><b>'+esc(r.label)+'</b><strong>'+r.value.toFixed(2)+f.unit+'</strong></li>').join('')
-  return '<div class="metric"><div class="summary"><b>'+f.name+'</b><span>'+esc(insights?.[f.name]||(f.value==null?'缺数':f.value.toFixed(2)+f.unit))+'</span></div><div class="ranking"><small>'+esc(f.dimension)+' · Top 5</small>'+(entries?'<ol>'+entries+'</ol>':'<p>'+esc(f.reason)+'</p>')+'</div></div>'
+  const {label,columns}=rankingLayout(f)
+  const ranking=entries?'<div class="ranking"><small title="'+esc(f.dimension)+'">'+esc(label)+'</small><ol class="cols-'+columns+'">'+entries+'</ol></div>':f.complete?'':'<p>'+esc(f.reason)+'</p>'
+  return '<div class="metric"><div class="summary"><div><b>'+f.name+'</b><small>'+esc(f.threshold)+'</small></div><span>'+esc(insights?.[f.name]||(f.value==null?'缺数':f.value.toFixed(2)+f.unit))+'</span></div>'+ranking+'</div>'
  })
  const fields={title:period.title,date:period.label,scope:esc(scope),source:(example?'模拟数据 · ':'')+esc(source),counts,cards:display(cards).join(''),headline:esc(headline||counts),insights:parts.join(''),actions:tasks.map(k=>'<div><b>'+k+'行动</b><span>'+esc(actions?.[k])+'</span></div>').join(''),note:esc(note),legend:(example?'模拟数据 · ':'')+'满足率、准交率从低到高，其余从高到低，仅供核查',link:url?'<a href="'+esc(url)+'">在飞书查看完整报告 ↗</a>':''}
  return {period,facts,counts,html:fs.readFileSync(path.join(__dirname,'../assets/card.html'),'utf8').replace(/{{(\w+)}}/g,(_,k)=>fields[k])}
@@ -113,10 +144,10 @@ async function main(){
  await p.setContent(html)
  for(const width of [320,360,390,550,551,768,851,920,960]){
  await p.setViewportSize({width,height:1200})
- assert(await p.evaluate(()=>document.body.scrollWidth<=innerWidth&&document.querySelectorAll(".insights>div").length===6&&document.querySelectorAll(".actions>div").length===3&&document.querySelectorAll('article').length===6&&document.querySelectorAll('.ranking').length===6&&document.querySelectorAll('article .amounts dd').length===11&&[...document.querySelectorAll('.metric,article,li,.amounts')].every(a=>a.scrollWidth<=a.clientWidth)))
+ assert(await p.evaluate(expected=>document.body.scrollWidth<=innerWidth&&document.querySelectorAll(".insights>div").length===6&&document.querySelectorAll(".actions>div").length===3&&document.querySelectorAll('article').length===6&&document.querySelectorAll('.ranking').length===expected&&document.querySelectorAll('article .amounts dd').length===11&&[...document.querySelectorAll('.metric,article,li,.amounts')].every(a=>a.scrollWidth<=a.clientWidth),facts.filter(f=>f.top.length).length))
  }
  await p.locator('main').screenshot({path:base+'.png'});console.log(base+'.png')
  }finally{await browser.close()}
 }
-module.exports={build,names,display,tasks}
+module.exports={build,names,display,tasks,rankingLayout}
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1})

@@ -10,6 +10,178 @@ const { createDaily } = load('./workflow.cjs')
 const { models, sameBatch } = load('./collect.cjs')
 const day = '2024-03-01'
 
+test('日报榜单按整格换行，货龄保留样本说明，长名称减少列数', () => {
+  const { build, rankingLayout } = load('./daily.cjs')
+  const report = structuredClone(load('../assets/sample.json'))
+  const age = report.metrics['60天以上货龄占比']
+  age.groupSample = true
+  const { html, facts } = build(report)
+  assert.deepEqual(rankingLayout(facts[4]), { label: '问题区域或品类（样本）', columns: 3, rows: 2 })
+  assert.match(html, /问题区域或品类（样本）<\/small><ol class="cols-3"><li><span>01<\/span><b>[^<]+<\/b><strong>[0-9.]+%<\/strong><\/li>/)
+  age.rows = [
+    { path: '西南', name: '粽子', value: 100, denominator: 10 },
+    { path: '郑州', name: '粽子', value: 100, denominator: 20 }
+  ]
+  assert.deepEqual(
+    build(report).facts[4].top.map(row => row.path),
+    ['郑州', '西南']
+  )
+  const m = report.metrics.可发货天数
+  m.rows = ['面点', '饺子', '休闲', '汤圆'].map((name, i) => ({ name, path: '华东', value: 18.29 - i }))
+  const layout = () => rankingLayout(build(report).facts[5])
+  assert.equal(layout().columns, 4)
+  assert.equal(layout().rows, 1)
+  assert.match(build(report).html, /<li><span>01<\/span><b>华东 \/ 面点<\/b><strong>18.29天<\/strong><\/li>/)
+  m.rows[0].name = '调理肉制品'
+  assert.equal(layout().columns, 2)
+  assert.equal(layout().rows, 2)
+  m.rows = [{ name: '面点', path: '华东', value: 10 }]
+  assert.equal(build(report).facts[5].suppressed, true)
+  assert.equal(build(report).html.split('<div class="metric">')[4].includes('class="ranking"'), false)
+  m.rows = []
+  assert.equal(layout().rows, 0)
+  assert.equal(build(report).html.split('<div class="metric">')[4].includes('class="ranking"'), false)
+})
+
+test('全国达标仍查分组，严格边界、原始精度和不足五组不补位', () => {
+  const { build } = load('./daily.cjs')
+  const report = structuredClone(load('../assets/sample.json'))
+  const m = report.metrics.订单满足率
+  m.rows = [95.0001, 94.9999, 95, 96, 98].map((value, i) => ({ value, path: '甲', name: '产品' + i }))
+  const fact = () => build(report).facts[2]
+  assert.equal(fact().status, '达标')
+  assert.deepEqual(
+    fact().top.map(r => r.value),
+    [94.9999, 95]
+  )
+  m.target = '≥95%'
+  assert.deepEqual(
+    fact().top.map(r => r.value),
+    [94.9999]
+  )
+  m.target = '>90%'
+  assert.equal(fact().suppressed, true)
+  assert.equal(fact().top.length, 0)
+})
+test('准交率无越线组时保留未归属、待确认和安全阈值，库存摘要直接展示数值', () => {
+  const { build } = load('./daily.cjs')
+  const { brief, compose } = load('./brief.cjs')
+  const report = structuredClone(load('../assets/sample.json'))
+  const m = report.metrics.准交率
+  m.rows = m.rows.filter(r => r.value > 98.5)
+  Object.assign(m, { pending: 2, groupSample: true, audit: { groups: m.rows.length, missing: 1 } })
+  const state = { report, gaps: [] },
+    summary = brief(state)
+  const result = compose(state, summary).report
+  assert.equal(summary.metrics[1].ranked, 0)
+  assert.match(result.note, /排除1个归属缺失组/)
+  assert.match(result.insights.准交率, /2张待确认/)
+  assert.match(result.insights.可发货天数, /^10.32天/)
+  assert.doesNotMatch(JSON.stringify(result.insights) + result.headline, /个百分点|快照/)
+  const html = build(result).html
+  assert.equal((html.match(/<small>安全阈值/g) || []).length, 6)
+  assert.match(html, /安全阈值 &gt; 98.5%/)
+})
+
+test('目标边界、仅样本、无目标和独立分组目标', () => {
+  const { build } = load('./daily.cjs')
+  const sample = load('../assets/sample.json')
+  assert.deepEqual(
+    build(sample).facts.map(f => f.eligible),
+    [6, 5, 5, 5, 8, 5]
+  )
+  const check = (value, target, status, extra = {}) => {
+    const rows = [{ name: '测试省区', value }]
+    const m = { ...sample.metrics.改单率, value: 1.1, target, status, rows, ...extra }
+    return build({ ...sample, metrics: { 改单率: m } }).facts[1].top.length
+  }
+  assert.equal(check(1.9999, '<2%', '达标'), 0)
+  assert.equal(check(2, '<2%', '未达'), 1)
+  assert.equal(check(2, '≤2%', '达标'), 0)
+  assert.equal(check(2, '>=2%', '达标'), 0)
+  assert.equal(check(2, null, '待确认'), 1)
+  assert.equal(check(1, '<2%', '仅样本', { sample: true }), 0)
+  assert.equal(check(3, '<2%', '仅样本', { sample: true }), 1)
+  assert.equal(
+    check(1, '<2%', '达标', {
+      rows: [
+        { name: '甲', value: 5, target: '<6%' },
+        { name: '乙', value: 1.99, target: '<1%' },
+        { name: '丙', value: 2 }
+      ]
+    }),
+    2
+  )
+  for (const n of [0, 1, 3]) {
+    const rows = sample.metrics.改单率.rows.map((r, i) => ({ ...r, failed: i < n }))
+    assert.equal(check(1, '<2%', '达标', { groupTargets: true, rows }), n)
+  }
+})
+test('指定组织在排序之前排除，同名省区及未列入名单的分仓保留', () => {
+  const { group, excludedOrg } = load('./groups.cjs')
+  const names = ['上海', '乌鲁木齐', '北京', '南京', '南昌', '哈尔滨', '广东', '成都', '昆明', '杭州', '武汉', '沈阳', '济南', '贵阳', '郑州', '重庆', '长沙']
+  const pairs = [
+    ...names.map(c => ['供应链中心', c + '分仓']),
+    ['港澳大区', '香港省区'],
+    ['国外大区', '亚太区'],
+    ['国外大区', '北美区'],
+    ['国外大区', '欧洲区'],
+    ['郑州营销总部', '郑州营销总部'],
+    ['思念食品有限公司', '生产及供应链运营中心']
+  ]
+  assert.equal(pairs.length, 23)
+  assert.ok(pairs.every(([r, p]) => excludedOrg(' ' + r, p + ' ')))
+  assert.ok(!excludedOrg('华东大区', '上海分仓'))
+  assert.ok(!excludedOrg('供应链中心', '测试分仓'))
+  const run = orgs => {
+    const rows = orgs.map(([region_name, province_name]) => ({ region_name, province_name, numerator_final: 1, denominator_final: 4, value_final: 25 }))
+    return group({ metric: '改单率', day, cadence: 'daily', data: { complete: true, rows, total: rows.length, range: [day, day] } })
+  }
+  assert.equal(run(pairs).audit.excluded, 23)
+  assert.equal(run(pairs).rows.length, 0)
+  assert.deepEqual(
+    run([...pairs, ['华东大区', '上海分仓']]).rows.map(r => r.name),
+    ['上海分仓']
+  )
+})
+
+test('省区筛选先于截取，洞察和建议只引用保留省区，全国及比较期保持原值', () => {
+  const { group } = load('./groups.cjs')
+  const { build } = load('./daily.cjs')
+  const { brief, compose } = load('./brief.cjs')
+  const report = structuredClone(load('../assets/sample.json'))
+  const m = report.metrics.改单率
+  const orgs = [
+    ['供应链中心', '长沙分仓'],
+    ['国外大区', '北美区'],
+    ['郑州营销总部', '郑州营销总部'],
+    ['港澳大区', '香港省区'],
+    ['供应链中心', '成都分仓'],
+    ...Array.from({ length: 6 }, (_, i) => ['普通大区', '保留省区' + i])
+  ]
+  const rows = orgs.map(([region_name, province_name], i) => ({ region_name, province_name, numerator_final: 30 - i, denominator_final: 100, value_final: 30 - i }))
+  const fields = ['value', 'previous', 'numerator', 'denominator']
+  const baseline = fields.map(k => m[k])
+  Object.assign(m, group({ metric: '改单率', day: report.day, cadence: 'daily', data: { complete: true, rows, total: rows.length, range: m.range } }))
+  const state = { report, gaps: [] },
+    summary = brief(state)
+  const composed = compose(state, summary, { actions: { 销售: { id: 5 } } }).report
+  const result = build(composed)
+  assert.deepEqual(
+    fields.map(k => composed.metrics.改单率[k]),
+    baseline
+  )
+  assert.deepEqual(
+    result.facts[1].top.map(r => r.label),
+    ['保留省区0', '保留省区1', '保留省区2', '保留省区3', '保留省区4']
+  )
+  assert.equal(summary.metrics[5].excluded, 5)
+  assert.match(composed.actions.销售, /保留省区0/)
+  assert.doesNotMatch(JSON.stringify(summary) + result.html, /长沙分仓|北美区|郑州营销总部|香港省区|成都分仓|保留省区5/)
+  assert.equal((result.html.match(/class="ranking"/g) || []).length, 6)
+  assert.equal((result.html.match(/<article>/g) || []).length, 6)
+})
+
 test('batch comparison accepts equivalent timestamp encodings while preserving submillisecond precision', () => {
   const iso = '2026-12-15T16:00:02.753'
   assert.ok(sameBatch(iso, '2026-12-15 16:00:02.753000'))
@@ -211,7 +383,7 @@ test('daily report queries final province or base-category values and embeds all
   assert.match(html, /准交率按6个有效分组排名，排除1个归属缺失组（示例基地缺品类）/)
   assert.ok(html.includes(ontime.rankingNote))
   assert.match(html, /订单张数<\/dt><dd>10 张<\/dd>.*未准交张数<\/dt><dd>1 张<\/dd>/)
-  assert.match(html, /基地 × 品类（样本） · Top 5<\/small><ol><li><span>01<\/span><b>基地0 \/ 品类0/)
+  assert.match(html, /基地 × 品类（样本） · Top 5<\/small><ol class="cols-3"><li><span>01<\/span><b>基地0 \/ 品类0/)
   assert.doesNotMatch(html, /分组缺失|数据不完整|示例 \/ null/)
   const unknown = await execute({
     ...env,
