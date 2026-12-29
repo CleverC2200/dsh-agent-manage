@@ -12,7 +12,7 @@ const day = '2024-03-01'
 
 test('日报榜单按整格换行，货龄保留样本说明，长名称减少列数', () => {
   const { build, rankingLayout } = load('./daily.cjs')
-  const report = structuredClone(load('../assets/sample.json'))
+  const report = globalThis.structuredClone(load('../assets/sample.json'))
   const age = report.metrics['60天以上货龄占比']
   age.groupSample = true
   const { html, facts } = build(report)
@@ -45,7 +45,7 @@ test('日报榜单按整格换行，货龄保留样本说明，长名称减少�
 
 test('全国达标仍查分组，严格边界、原始精度和不足五组不补位', () => {
   const { build } = load('./daily.cjs')
-  const report = structuredClone(load('../assets/sample.json'))
+  const report = globalThis.structuredClone(load('../assets/sample.json'))
   const m = report.metrics.订单满足率
   m.rows = [95.0001, 94.9999, 95, 96, 98].map((value, i) => ({ value, path: '甲', name: '产品' + i }))
   const fact = () => build(report).facts[2]
@@ -66,7 +66,7 @@ test('全国达标仍查分组，严格边界、原始精度和不足五组不�
 test('准交率无越线组时保留未归属、待确认和安全阈值，库存摘要直接展示数值', () => {
   const { build } = load('./daily.cjs')
   const { brief, compose } = load('./brief.cjs')
-  const report = structuredClone(load('../assets/sample.json'))
+  const report = globalThis.structuredClone(load('../assets/sample.json'))
   const m = report.metrics.准交率
   m.rows = m.rows.filter(r => r.value > 98.5)
   Object.assign(m, { pending: 2, groupSample: true, audit: { groups: m.rows.length, missing: 1 } })
@@ -149,7 +149,7 @@ test('省区筛选先于截取，洞察和建议只引用保留省区，全国�
   const { group } = load('./groups.cjs')
   const { build } = load('./daily.cjs')
   const { brief, compose } = load('./brief.cjs')
-  const report = structuredClone(load('../assets/sample.json'))
+  const report = globalThis.structuredClone(load('../assets/sample.json'))
   const m = report.metrics.改单率
   const orgs = [
     ['供应链中心', '长沙分仓'],
