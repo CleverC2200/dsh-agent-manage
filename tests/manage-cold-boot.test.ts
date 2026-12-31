@@ -185,7 +185,7 @@ if (!childHome) {
     const standard = await agentOn(ctx, 'standard-reference', 'standard', undefined, childHome)
     const tools = (agent: typeof selected) =>
       ctx.tools
-        .schemas(agent)
+        .getAll(agent)
         .map(row => row.name)
         .sort()
     expect(tools(selected)).toEqual(tools(standard))

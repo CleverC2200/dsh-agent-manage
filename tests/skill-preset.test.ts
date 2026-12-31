@@ -102,7 +102,7 @@ it('creates a selected Skill Session with the full standard tools and compaction
   const agent = await agentOn(ctx, 'selected-skill-session', selected.preset, await history(20_000))
   const names = (subject: typeof agent) =>
     ctx.tools
-      .schemas(subject)
+      .getAll(subject)
       .map(row => row.name)
       .sort()
   expect(names(agent)).toEqual(names(standard))

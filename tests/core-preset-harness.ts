@@ -57,6 +57,8 @@ export async function presetHarness(options: PresetHarnessOptions = {}) {
   const providers = new Set([
     'timer',
     'typert',
+    'typert-gateway',
+    'remote-access',
     'credentials',
     'attachment-local',
     'session-query-sqlite',

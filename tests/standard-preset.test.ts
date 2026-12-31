@@ -168,7 +168,7 @@ it('keeps the final official standard tools, commands and compaction provider in
   const orchestration = await agentOn(ctx, 'orchestration', 'auto-negotiation')
   const tools = (agent: typeof standard) =>
     ctx.tools
-      .schemas(agent)
+      .getAll(agent)
       .map(row => row.name)
       .sort()
   expect(tools(orchestration)).toEqual(tools(standard))
@@ -395,7 +395,7 @@ it('keeps the four official modes and their disabled or conditional providers', 
   const creative = await agentOn(ctx, 'mode-creative', 'cordis')
   const tools = (agent: typeof standard) =>
     ctx.tools
-      .schemas(agent)
+      .getAll(agent)
       .map(row => row.name)
       .sort()
   expect(tools(standard)).toContain('workflow')

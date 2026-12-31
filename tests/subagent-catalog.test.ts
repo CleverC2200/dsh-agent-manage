@@ -45,6 +45,8 @@ async function setup(snapshot: (agent: CatalogAgent, signal: AbortSignal) => Pro
   const promptFiber = await ctx.plugin(SystemPrompt)
   cleanups.push(() => promptFiber.dispose())
   const toolsFiber = await ctx.plugin(ToolRuntime)
+  const nativeFiber = await ctx.plugin(await import(officialModulePath('@deepseek-ai/dsh-tool-registry-native')))
+  cleanups.push(() => nativeFiber.dispose())
   cleanups.push(() => toolsFiber.dispose())
   const tool = defineTool({
     name: 'subagents_run',

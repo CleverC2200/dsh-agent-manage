@@ -40,7 +40,7 @@ it('creates and enables an Agent in the ordinary browser entry, then starts its 
   await mountSkillEditor(ctx, agents)
   onTestFinished(() => agents.dispose())
   const standard = ctx.tools
-    .schemas(original)
+    .getAll(original)
     .map(tool => tool.name)
     .sort()
   const started: Awaited<ReturnType<typeof agentOn>>[] = []
@@ -230,7 +230,7 @@ it('creates and enables an Agent in the ordinary browser entry, then starts its 
   expect(ctx.agentPresets.composedPreset(session.ctx)).toBe(saved.preset)
   expect(
     ctx.tools
-      .schemas(session)
+      .getAll(session)
       .map(tool => tool.name)
       .sort()
   ).toEqual(standard)

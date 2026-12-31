@@ -95,12 +95,12 @@ it('selects the base inventory resource into a complete standard Session without
   expect(await ctx.skills.get('unrelated', lookup)).toMatchObject({ invocation: { modelInvocable: false } })
   expect(
     ctx.tools
-      .schemas(agent)
+      .getAll(agent)
       .map(row => row.name)
       .sort()
   ).toEqual(
     ctx.tools
-      .schemas(standard)
+      .getAll(standard)
       .map(row => row.name)
       .sort()
   )

@@ -154,7 +154,7 @@ it('registers all four sales Skills at empty-home startup and selects the origin
   const selected = await agentOn(ctx, 'sales-selected', selection.preset, undefined, isolatedHome)
   const tools = (agent: typeof standard) =>
     ctx.tools
-      .schemas(agent)
+      .getAll(agent)
       .map(tool => tool.name)
       .sort()
   expect(tools(selected)).toEqual(tools(standard))
@@ -163,22 +163,36 @@ it('registers all four sales Skills at empty-home startup and selects the origin
   expect(ctx.commands.list(selected).map(command => command.name)).toContain('compact')
   expect(ctx.agentPresets.serviceFor(selected, 'compaction')?.constructor.name).toBe('BasicCompactionEngine')
   expect(tools(orchestration)).toEqual(tools(standard))
-  const prototypeReference = await ctx.tools.execute({
-    callId: 'orchestration-prototype-reference' as never,
-    name: 'skill_reference_read',
-    arguments: { skill: 'prototype-html', path: 'assets/example.html', limit: 2 },
-    agent: orchestration,
-    signal: options.signal
-  })
+  const prototypeReference = await ctx.tools
+    .execute({
+      calls: [
+        {
+          type: 'tool-call',
+          id: 'orchestration-prototype-reference' as never,
+          name: 'skill_reference_read',
+          arguments: JSON.stringify({ skill: 'prototype-html', path: 'assets/example.html', limit: 2 })
+        }
+      ],
+      agent: orchestration,
+      signal: options.signal
+    })
+    .then(batch => batch.results[0].result)
   expect(prototypeReference.isError).toBe(false)
   expect(JSON.stringify(prototypeReference)).toContain('<!DOCTYPE html>')
-  const reference = await ctx.tools.execute({
-    callId: 'bundled-sales-reference' as never,
-    name: 'skill_reference_read',
-    arguments: { skill: 'sinian-forecast-scope', path: '../../references/rules-and-conflicts.md', limit: 2 },
-    agent: selected,
-    signal: options.signal
-  })
+  const reference = await ctx.tools
+    .execute({
+      calls: [
+        {
+          type: 'tool-call',
+          id: 'bundled-sales-reference' as never,
+          name: 'skill_reference_read',
+          arguments: JSON.stringify({ skill: 'sinian-forecast-scope', path: '../../references/rules-and-conflicts.md', limit: 2 })
+        }
+      ],
+      agent: selected,
+      signal: options.signal
+    })
+    .then(batch => batch.results[0].result)
   expect(reference.isError).toBe(false)
   expect(JSON.stringify(reference)).toContain('rules-and-conflicts.md')
   expect(JSON.stringify(reference)).toContain((await readFile(resolve('business-resources/sinian-demand-forecast/references/rules-and-conflicts.md'), 'utf8')).split('\n')[0])

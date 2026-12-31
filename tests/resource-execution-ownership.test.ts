@@ -47,6 +47,7 @@ test('the fixed official Skill and tool registries execute Manage computation on
   await ctx.plugin(Projections)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(Tools)
+  await ctx.plugin(await official('@deepseek-ai/dsh-tool-registry-native'))
   await ctx.plugin(Skills)
   t.onTestFinished(() => ctx.fiber.dispose())
   let runtime

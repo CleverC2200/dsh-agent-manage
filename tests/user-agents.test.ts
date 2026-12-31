@@ -70,12 +70,12 @@ it('persists a personal Agent, publishes standard capabilities and keeps its ide
   const standard = await agentOn(ctx, 'standard-reference', 'standard')
   expect(
     ctx.tools
-      .schemas(agent)
+      .getAll(agent)
       .map(tool => tool.name)
       .sort()
   ).toEqual(
     ctx.tools
-      .schemas(standard)
+      .getAll(standard)
       .map(tool => tool.name)
       .sort()
   )
