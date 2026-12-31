@@ -55,6 +55,7 @@ it('keeps a disabled Skill masked when its snapshot bundle uses a directory alia
   let provider: SkillProvider
   const ctx = {
     get: () => undefined,
+    inject: () => () => {},
     logger: { warn() {} },
     skills: {
       registerProvider(create: (control: SkillProviderControl) => SkillProvider) {

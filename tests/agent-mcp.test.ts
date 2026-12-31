@@ -275,15 +275,15 @@ it.each([
   let settled = false
   const pending = ctx.tools
     .execute({
-      callId: 'slow-before-revocation' as never,
-      name,
-      arguments: kind === 'resource' ? { uri: 'controlled://resource/slow' } : { slow: true },
+      calls: [
+        { type: 'tool-call', id: 'slow-before-revocation' as never, name, arguments: JSON.stringify(kind === 'resource' ? { uri: 'controlled://resource/slow' } : { slow: true }) }
+      ],
       agent: first,
       signal: new AbortController().signal
     })
-    .then(result => {
+    .then(batch => {
       settled = true
-      return result
+      return batch.results[0].result
     })
   try {
     await waiting.promise
