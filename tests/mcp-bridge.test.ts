@@ -3,7 +3,7 @@ import { publicToolName, syncTools, type ToolBridgeOptions, type ToolDefinition,
 import { createTransport } from '../src/runtime/mcp-client/transport.js'
 import { apply } from '../src/runtime/mcp-client/bridge.js'
 import type { Config } from '../src/runtime/mcp-client/config.js'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 
 const testToolSignal = new AbortController().signal
 
@@ -374,7 +374,7 @@ function fakeContext(options: { credentials?: unknown } = {}): Context & { effec
   const effects: Array<() => void> = []
   const tools = { register: () => () => {} }
   const ctx = {
-    root: {},
+    [Context.root]: {},
     logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
     effect(fn: () => unknown) {
       const teardown = fn()

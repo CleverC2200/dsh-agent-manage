@@ -30,6 +30,7 @@ export async function mountConversationDraft(hub: InputHub, binding: SessionBind
   })
   const props = {
     useConversationViews: (select: (value: never[]) => unknown) => select([]),
+    useInspectRequest: (select: (value: undefined) => unknown) => select(undefined),
     useInspectCall: (select: (value: undefined) => unknown) => select(undefined),
     useStore: (select: (value: ReturnType<typeof store.getSnapshot>) => unknown) => select(store.getSnapshot()),
     useInput: (select: (value: ReturnType<typeof input.state.getSnapshot>) => unknown) => select(input.state.getSnapshot()),

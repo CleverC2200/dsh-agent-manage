@@ -67,6 +67,7 @@ export async function presetHarness(options: PresetHarnessOptions = {}) {
     'session',
     'session-persistence-jsonl',
     'session-data-persisted',
+    'working-directory',
     'session-projection',
     'user-questions',
     'agent',
@@ -92,6 +93,7 @@ export async function presetHarness(options: PresetHarnessOptions = {}) {
     'ptc-runtime',
     'web',
     'tools',
+    'tool-registry-native',
     'system-prompt',
     'agent-loop',
     'plugin-manager',
@@ -169,7 +171,7 @@ export async function presetHarness(options: PresetHarnessOptions = {}) {
             try {
               const response = await host.connection
                 .createSharedFetchHandler('/api')
-                .fetch(new Request(`http://localhost/api/agent-manage/resources?cwd=${encodeURIComponent(home)}`))
+                .fetch(new Request(`http://localhost/api/agent-manage/resources?cwd=${encodeURIComponent(home)}`), host.connection.createPeer({ principal: { kind: 'owner' } }))
               if (response.status !== 200) throw Error(`MANAGE_RESOURCE_ROUTE_UNAVAILABLE: ${response.status}`)
               resolveReady()
             } catch (error) {

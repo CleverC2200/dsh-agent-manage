@@ -72,7 +72,8 @@ it('registers all four sales Skills at empty-home startup and selects the origin
         new Request(
           `http://localhost/api/agent-manage/agents${path}`,
           value === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) }
-        )
+        ),
+        ctx.connection.createPeer({ principal: { kind: 'owner' } })
       )
     expect(response.status).toBe(200)
     return response.json()
@@ -88,7 +89,9 @@ it('registers all four sales Skills at empty-home startup and selects the origin
   expect(originalPrompt).toContain('`frozen-food-base-inventory-insight`技能进行基地库存诊断分析')
   expect(originalPrompt).toContain('`frozen-food-sales-operations-diagnosis`技能进行产销协同全环节诊断分析')
   const originalDefault = ctx.agentPresets.defaultId
-  const sources = await ctx.connection.createSharedFetchHandler('/api').fetch(new Request('http://localhost/api/agent-manage/agent-sources'))
+  const sources = await ctx.connection
+    .createSharedFetchHandler('/api')
+    .fetch(new Request('http://localhost/api/agent-manage/agent-sources'), ctx.connection.createPeer({ principal: { kind: 'owner' } }))
   expect(await sources.json()).toContainEqual(
     expect.objectContaining({
       id: 'bundled-sales-plan',
