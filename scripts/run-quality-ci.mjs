@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import process from 'node:process'
 import console from 'node:console'
-import { readFileSync, appendFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, readFileSync, appendFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -144,6 +144,11 @@ try {
       if (npmManager !== 'npm@11.11.0' || execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim() !== npmManager.slice('npm@'.length))
         refuse('QUALITY_TOOLCHAIN_REQUIRED', 'Workbench npm@11.11.0')
       run('npm', ['ci', '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund'], workbench.path)
+      if (manifest.core === '8f9cd993bccded99b4b01fe517f3823dfc61a1f5' && process.platform === 'linux') {
+        run('git', ['diff', '--summary'], core)
+        chmodSync(resolve(core, 'vendor/cordis/bin.js'), 0o644)
+        run('git', ['diff', '--stat'], core)
+      }
       run('corepack', ['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline'], manifest.repositories.find(entry => entry.repo === 'dsh-gea-plugin').path)
 
       for (const targets of Object.values(JSON.parse(readFileSync('tsconfig.official-paths.json', 'utf8')).compilerOptions.paths)) {

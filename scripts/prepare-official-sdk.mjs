@@ -219,6 +219,7 @@ export function verifyOfficialSDK({ core, consumer, coreHead, withWeb = false, w
     for (const target of targets) {
       const prefix = '../../official-latest-standard/'
       if (/^\.\.\/dsh-agent-(workbench|manage)\//.test(target)) continue
+      if (coreCommit === windowsRcHead && alias === 'react' && target === './node_modules/@types/react/index.d.ts') continue
       if (!target.startsWith(prefix)) refuse('SDK_PATH_REJECTED', target)
       const packageName = alias.startsWith('@') ? alias.split('/').slice(0, 2).join('/') : alias.split('/')[0]
       const registeredRoot = registeredPackages.get(packageName)

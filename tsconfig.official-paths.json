@@ -2,6 +2,9 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
+      "react": [
+        "./node_modules/@types/react/index.d.ts"
+      ],
       "@deepseek-ai/cordis-plugin-timer": [
         "../../official-latest-standard/vendor/timer/lib/types/index.d.ts"
       ],
