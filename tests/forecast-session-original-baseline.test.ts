@@ -77,7 +77,9 @@ test('Manage entry registers pure calculation for an official Session and the un
     for (const field of ['base_plan_qty', 'base_actual_to_cutoff_qty', 'prior_base_actual_qty', 'prior_target_actual_qty', 'target_yoy_growth', 'target_mom_growth'])
       row[field] = String(row[field])
   const execute = async (args = input, signal = new AbortController().signal) => {
-    const response = await ctx.tools.execute({ callId: 'original-baseline-pure', name: 'forecast_compute', arguments: args, agent, signal })
+    const response = await ctx.tools
+      .execute({ calls: [{ type: 'tool-call', id: 'original-baseline-pure', name: 'forecast_compute', arguments: JSON.stringify(args) }], agent: agent, signal: signal })
+      .then(batch => batch.results[0].result)
     assert.equal(response.isError, false, JSON.stringify(response))
     return JSON.parse(response.content.find(block => block.type === 'text').text)
   }
@@ -110,7 +112,9 @@ test('Manage entry registers pure calculation for an official Session and the un
   assert.equal((await execute(changed)).source.userInputVerified, false)
   const controller = new AbortController()
   controller.abort()
-  const cancelled = await ctx.tools.execute({ callId: 'cancelled-pure', name: 'forecast_compute', arguments: input, agent, signal: controller.signal })
+  const cancelled = await ctx.tools
+    .execute({ calls: [{ type: 'tool-call', id: 'cancelled-pure', name: 'forecast_compute', arguments: JSON.stringify(input) }], agent: agent, signal: controller.signal })
+    .then(batch => batch.results[0].result)
   assert.equal(cancelled.isError, true)
   assert.equal(network, 0)
   assert.equal(

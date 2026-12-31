@@ -20,7 +20,7 @@ it('publishes only Cube schemas into a personal Core Session and its restricted 
   await turn(f.ctx, personal, 'State your configured scope.')
   expect(requests.at(-1)?.tools?.map(row => row.name)).toContain('mcp__gea-gateway__query_business_data')
   expect(JSON.stringify(requests.at(-1)?.messages)).toContain('PERSONAL_CUBE_PROMPT')
-  expect(f.ctx.tools.schemas(ordinary).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.getAll(ordinary).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
   expect(JSON.stringify(await f.query(undefined, ordinary))).toContain('GEA MCP requires')
   expect(JSON.stringify(await f.query(undefined, personal))).toContain('42')
   expect(JSON.stringify(await f.execute('gea_workbench_apply', {}, personal))).toContain('GEA_BUSINESS_PROFILE_REQUIRED')
@@ -31,7 +31,7 @@ it('publishes only Cube schemas into a personal Core Session and its restricted 
       'agent/pre-step',
       async ({ agent }, next) => {
         if (agent.session.header.parentSession === personal.id)
-          children.push({ sourceRef: agents.cubeFor(agent)?.sourceRef, tools: f.ctx.tools.schemas(agent).map(row => row.name), result: await f.query(undefined, agent) })
+          children.push({ sourceRef: agents.cubeFor(agent)?.sourceRef, tools: f.ctx.tools.getAll(agent).map(row => row.name), result: await f.query(undefined, agent) })
         return next()
       },
       { global: true }
@@ -59,12 +59,12 @@ it('publishes only Cube schemas into a personal Core Session and its restricted 
   expect(JSON.stringify(await pending)).toMatch(/abort/i)
   held.resolve()
   f.block(Promise.resolve(), () => {})
-  expect(f.ctx.tools.schemas(personal).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.getAll(personal).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
   expect(JSON.stringify(await f.query(undefined, personal))).toContain('GEA MCP requires')
   await f.resources.setCubeEnabled(f.selection.id, true)
   await f.ctx.systemPrompt.assemble({ scope: personal, agent: personal } as never)
   await agents.remove(saved.id)
-  expect(f.ctx.tools.schemas(personal).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.getAll(personal).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
   expect(JSON.stringify(await f.query(undefined, personal))).toContain('GEA MCP requires')
   expect(f.network.filter(row => row.path === '/ai/gateway/session').map(row => row.body.consumerCode)).toEqual(['base-safety-stock', 'workbench'])
   expect(f.network.filter(row => row.body.method === 'tools/call').map(row => row.body)).toEqual(
@@ -109,13 +109,13 @@ it('gives new personal Agents authorized Workbench tools by default and respects
   expect(() => f.business.assertExecutionAllowed(WORKBENCH_AGENT_CODE, 'submit')).toThrow('GEA_CAPABILITY_EFFECT_NOT_ALLOWED')
   expect(JSON.stringify(await f.execute('gea_workbench_apply', {}, first))).toContain('GEA_BUSINESS_PROFILE_REQUIRED')
   await agents.saveCube(a.id, { sourceRef: WORKBENCH_SOURCE_REF, enabled: false })
-  expect(f.ctx.tools.schemas(first).filter(row => sharedTools.includes(row.name))).toHaveLength(0)
+  expect(f.ctx.tools.getAll(first).filter(row => sharedTools.includes(row.name))).toHaveLength(0)
   await agents.saveCube(a.id, null)
   expect((await agents.save({ ...a, prompt: 'UPDATED_STRATEGY_A' })).cube).toBeUndefined()
   await assemble(second)
   expect(JSON.stringify(await f.query(undefined, second))).toContain('42')
   await release()
-  expect(f.ctx.tools.schemas(second).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.getAll(second).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
   expect(JSON.stringify(await f.query(undefined, second))).toContain('GEA MCP requires')
   expect(await agents.list()).toEqual(expect.arrayContaining([expect.objectContaining({ id: a.id, preset: a.preset }), expect.objectContaining({ id: b.id, preset: b.preset })]))
 })

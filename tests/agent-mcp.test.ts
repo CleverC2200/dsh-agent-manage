@@ -69,7 +69,8 @@ it('connects an HTTP MCP through authenticated Agent configuration and scopes sc
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: 'http://localhost' },
         body: JSON.stringify(input)
-      })
+      }),
+      ctx.connection.createPeer({ principal: { kind: 'owner' } })
     )
     return { status: response.status, body: await response.json() }
   }
@@ -87,14 +88,23 @@ it('connects an HTTP MCP through authenticated Agent configuration and scopes sc
   const firstSession = await agentOn(ctx, 'first-with-mcp', first.preset)
   const secondSession = await agentOn(ctx, 'second-without-mcp', second.preset)
   const standard = await agentOn(ctx, 'standard-without-mcp', 'standard')
-  const tool = ctx.tools.schemas(firstSession).find(row => row.name.endsWith('__echo'))!.name
-  expect(ctx.tools.schemas(secondSession).map(row => row.name)).not.toContain(tool)
-  expect(ctx.tools.schemas(standard).map(row => row.name)).not.toContain(tool)
-  expect(ctx.tools.schemas(firstSession).map(row => row.name)).toContain('read')
-  const execute = (agent: typeof firstSession) => ctx.tools.execute({ callId: 'local-mcp-test' as never, name: tool, arguments: {}, agent, signal: new AbortController().signal })
+  const tool = ctx.tools.getAll(firstSession).find(row => row.name.endsWith('__echo'))!.name
+  expect(ctx.tools.getAll(secondSession).map(row => row.name)).not.toContain(tool)
+  expect(ctx.tools.getAll(standard).map(row => row.name)).not.toContain(tool)
+  expect(ctx.tools.getAll(firstSession).map(row => row.name)).toContain('read')
+  const execute = (agent: typeof firstSession) =>
+    ctx.tools
+      .execute({ calls: [{ type: 'tool-call', id: 'local-mcp-test' as never, name: tool, arguments: JSON.stringify({}) }], agent: agent, signal: new AbortController().signal })
+      .then(batch => batch.results[0].result)
   expect(JSON.stringify(await execute(firstSession))).toContain('local MCP response')
   const cancellation = new AbortController()
-  const pending = ctx.tools.execute({ callId: 'cancel-local-mcp' as never, name: tool, arguments: { hold: true }, agent: firstSession, signal: cancellation.signal })
+  const pending = ctx.tools
+    .execute({
+      calls: [{ type: 'tool-call', id: 'cancel-local-mcp' as never, name: tool, arguments: JSON.stringify({ hold: true }) }],
+      agent: firstSession,
+      signal: cancellation.signal
+    })
+    .then(batch => batch.results[0].result)
   await callHeld
   cancellation.abort()
   const cancelled = await pending
@@ -102,7 +112,7 @@ it('connects an HTTP MCP through authenticated Agent configuration and scopes sc
   expect(JSON.stringify(await execute(secondSession))).toContain('AGENT_MCP_NOT_SELECTED')
   expect((await post('mcp/associate', { agentId: second.id, connectionId: saved.body.connectionId, enabled: true })).status).toBe(200)
   await post('mcp/enabled', { agentId: first.id, connectionId: saved.body.connectionId, enabled: false })
-  expect(ctx.tools.schemas(firstSession).map(row => row.name)).not.toContain(tool)
+  expect(ctx.tools.getAll(firstSession).map(row => row.name)).not.toContain(tool)
   expect(JSON.stringify(await execute(firstSession))).toContain('AGENT_MCP_NOT_SELECTED')
   expect(JSON.stringify(await execute(secondSession))).toContain('local MCP response')
   expect(
@@ -134,7 +144,7 @@ it('connects an HTTP MCP through authenticated Agent configuration and scopes sc
   await post('mcp/associate', { agentId: first.id, connectionId: saved.body.connectionId, enabled: true })
   expect(JSON.stringify(await execute(firstSession))).toContain('local MCP response')
   await post('remove', { id: first.id })
-  expect(ctx.tools.schemas(firstSession).map(row => row.name)).not.toContain(tool)
+  expect(ctx.tools.getAll(firstSession).map(row => row.name)).not.toContain(tool)
   expect(JSON.stringify(await execute(firstSession))).toContain('AGENT_MCP_NOT_SELECTED')
   expect((await post('mcp/enabled', { agentId: first.id, connectionId: saved.body.connectionId, enabled: true })).status).toBe(400)
   await post('restore', { id: first.id })
@@ -168,7 +178,7 @@ it('connects an HTTP MCP through authenticated Agent configuration and scopes sc
   await restoredCatalog.runtime.reconcile()
   expect(await restored.mcp!.list(first.id)).toContainEqual(expect.objectContaining({ connectionId: saved.body.connectionId, state: 'connected' }))
   const restarted = await agentOn(restoredContext, 'restored-first-mcp', first.preset)
-  expect(restoredContext.tools.schemas(restarted).map(row => row.name)).toContain(tool)
+  expect(restoredContext.tools.getAll(restarted).map(row => row.name)).toContain(tool)
   const failed = await restored.mcp!.save({
     agentId: first.id,
     serverId: 'unavailable',
@@ -261,7 +271,7 @@ it.each([
   await agents.mcp!.associate({ agentId: b.id, connectionId: saved.connectionId, enabled: true })
   const first = await agentOn(ctx, 'revoke-a', a.preset)
   const other = await agentOn(ctx, 'keep-b', b.preset)
-  const name = ctx.tools.schemas(first).find(tool => tool.name.endsWith(kind === 'resource' ? '__dsh_read_resource' : '__echo'))!.name
+  const name = ctx.tools.getAll(first).find(tool => tool.name.endsWith(kind === 'resource' ? '__dsh_read_resource' : '__echo'))!.name
   let settled = false
   const pending = ctx.tools
     .execute({
@@ -284,21 +294,21 @@ it.each([
     await expect.poll(() => settled, { timeout: 1000 }).toBe(true)
     release.resolve()
     expect(JSON.stringify(await pending)).not.toContain('LATE_SHARED_RESPONSE')
-    const kept = await ctx.tools.execute({
-      callId: 'other-agent-kept' as never,
-      name,
-      arguments: kind === 'resource' ? { uri: 'controlled://resource/fast' } : {},
-      agent: other,
-      signal: new AbortController().signal
-    })
+    const kept = await ctx.tools
+      .execute({
+        calls: [{ type: 'tool-call', id: 'other-agent-kept' as never, name: name, arguments: JSON.stringify(kind === 'resource' ? { uri: 'controlled://resource/fast' } : {}) }],
+        agent: other,
+        signal: new AbortController().signal
+      })
+      .then(batch => batch.results[0].result)
     expect(JSON.stringify(kept)).toContain('LATE_SHARED_RESPONSE')
-    const denied = await ctx.tools.execute({
-      callId: 'known-revoked-tool' as never,
-      name,
-      arguments: kind === 'resource' ? { uri: 'controlled://resource/fast' } : {},
-      agent: first,
-      signal: new AbortController().signal
-    })
+    const denied = await ctx.tools
+      .execute({
+        calls: [{ type: 'tool-call', id: 'known-revoked-tool' as never, name: name, arguments: JSON.stringify(kind === 'resource' ? { uri: 'controlled://resource/fast' } : {}) }],
+        agent: first,
+        signal: new AbortController().signal
+      })
+      .then(batch => batch.results[0].result)
     expect(JSON.stringify(denied)).toContain('AGENT_MCP_NOT_SELECTED')
     expect(requests).toHaveLength(2)
   } finally {

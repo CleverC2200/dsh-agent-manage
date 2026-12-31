@@ -20,7 +20,8 @@ it('withdraws a personal Agent, retains live history and restores a deleted conf
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: 'http://localhost' },
         body: JSON.stringify(value)
-      })
+      }),
+      host.connection.createPeer({ principal: { kind: 'owner' } })
     )
     return { status: response.status, body: await response.json() }
   }

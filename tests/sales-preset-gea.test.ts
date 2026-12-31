@@ -78,7 +78,7 @@ it.each(salesRoles)('$name executes authorized queries and rejects undeclared Co
   await completion(f.ctx)
   const missingIdentity = await f.query()
   expect(JSON.stringify(missingIdentity)).toContain('GEA MCP requires an enabled business Agent and current GEA identity')
-  expect(f.ctx.tools.schemas(f.agent).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.getAll(f.agent).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
   expect(f.network).toEqual([])
   await f.login()
   const wrongConsumer = await f.execute('mcp__gea-gateway__query_business_data', { consumerCode: 'dealer-inventory-replenishment' })
@@ -133,7 +133,7 @@ it.each(salesRoles)('$name keeps disabled resources unavailable and leaves the o
   const withdrawn = await f.query()
   expect(withdrawn.isError).toBe(true)
   expect(JSON.stringify(withdrawn)).toContain('GEA MCP requires an enabled business Agent and current GEA identity')
-  expect(f.ctx.tools.schemas(f.agent).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.getAll(f.agent).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
   expect(f.network.filter(row => row.body.method === 'tools/call')).toHaveLength(1)
   await record(role.id + '-resource-owner', {
     disabledSelection: 'rejected',

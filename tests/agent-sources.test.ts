@@ -41,7 +41,8 @@ it('imports a discovered source Agent, publishes a native Session and preserves 
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: 'http://localhost' },
         body: JSON.stringify({ sourceId: discovered.id, suiteId: 'team', resourceKey: 'agent:helper' })
-      })
+      }),
+      ctx.connection.createPeer({ principal: { kind: 'owner' } })
     )
   ).json()
   expect(imported).toMatchObject({
@@ -93,7 +94,10 @@ it('routes configuration imports through authenticated Host operations and rejec
   mountAgentSourceRoutes(ctx, sources)
   const handler = ctx.connection.createSharedFetchHandler('/api')
   const post = (path: string, value: unknown, origin = 'http://localhost') =>
-    handler.fetch(new Request(`http://localhost${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(value) }))
+    handler.fetch(
+      new Request(`http://localhost${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(value) }),
+      ctx.connection.createPeer({ principal: { kind: 'owner' } })
+    )
   expect((await post(AGENT_SOURCE_ROUTES.acquire, { url: root, kind: 'local' }, 'https://other.test')).status).toBe(403)
   expect((await post(AGENT_SOURCE_ROUTES.acquire, { url: root, kind: 'local', origin: 'plugin', consumerCode: 'admin' })).status).toBe(400)
   const source = await sources.acquire({ url: root, kind: 'local' })
@@ -104,7 +108,7 @@ it('routes configuration imports through authenticated Host operations and rejec
   await expect(sources.acquire({ url: root, kind: 'local' }, controller.signal)).rejects.toThrow()
   expect(await agents.list()).toEqual([])
   expect((await post(AGENT_SOURCE_ROUTES.acquire, { url: join(home, 'not-found'), kind: 'local' })).status).toBe(400)
-  expect((await handler.fetch(new Request(`http://localhost${AGENT_SOURCE_ROUTES.list}`))).status).toBe(200)
+  expect((await handler.fetch(new Request(`http://localhost${AGENT_SOURCE_ROUTES.list}`), ctx.connection.createPeer({ principal: { kind: 'owner' } }))).status).toBe(200)
   await agents.dispose()
 })
 
@@ -273,9 +277,9 @@ it('imports source MCP as personal external associations and resumes the same in
     expect(connections[0]).toMatchObject({ owner: 'user', state: 'connected', allowedOps: ['edit', 'toggle', 'remove'] })
     const session = await agentOn(ctx, 'source-with-mcp', (await agents.select(imported.id)).preset)
     const standard = await agentOn(ctx, 'source-mcp-not-selected', 'standard')
-    const tool = ctx.tools.schemas(session).find(row => row.name.endsWith('__source_echo'))?.name
+    const tool = ctx.tools.getAll(session).find(row => row.name.endsWith('__source_echo'))?.name
     expect(tool).toBeTruthy()
-    expect(ctx.tools.schemas(standard).map(row => row.name)).not.toContain(tool)
+    expect(ctx.tools.getAll(standard).map(row => row.name)).not.toContain(tool)
     expect(methods).toContain('initialize')
     expect(methods).toContain('tools/list')
     expect(await agents.list()).toHaveLength(1)

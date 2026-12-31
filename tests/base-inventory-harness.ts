@@ -209,7 +209,13 @@ export async function baseInventoryHarness(input: BusinessPresetHarnessInput = {
   const agent = await agentOn(ctx, input.sessionId ?? 'authorized-base', selection.preset, input.seed, input.cwd)
   let call = 0
   const execute = (name: string, arguments_: unknown = {}, subject = agent) =>
-    ctx.tools.execute({ callId: `base-${++call}` as never, name, arguments: arguments_, agent: subject, signal: new AbortController().signal })
+    ctx.tools
+      .execute({
+        calls: [{ type: 'tool-call', id: `base-${++call}` as never, name: name, arguments: JSON.stringify(arguments_) }],
+        agent: subject,
+        signal: new AbortController().signal
+      })
+      .then(batch => batch.results[0].result)
   const query = (consumerCode?: string, subject = agent) =>
     execute(
       'mcp__gea-gateway__query_business_data',

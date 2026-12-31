@@ -63,7 +63,7 @@ it('imports the original sales instructions and selected Skill into a personal C
   }
   expect(transcript).toContain('42')
   expect(transcript).not.toContain('fixture-identity-secret')
-  expect(f.ctx.tools.schemas(personal).find(tool => tool.name === 'mcp__gea-gateway__query_business_data')?.parameters).toEqual({
+  expect(f.ctx.tools.getAll(personal).find(tool => tool.name === 'mcp__gea-gateway__query_business_data')?.parameters).toEqual({
     type: 'object',
     properties: { queries: { type: 'array' } }
   })
@@ -75,7 +75,7 @@ it('imports the original sales instructions and selected Skill into a personal C
       arguments: { action: 'query', response_mode: 'inline_complete', queries: [{ name: 'inv', query: { measures: ['inv.row_count'], limit: 3 } }] }
     })
   ])
-  expect(f.ctx.tools.schemas(previous).map(tool => tool.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.getAll(previous).map(tool => tool.name)).not.toContain('mcp__gea-gateway__query_business_data')
   expect(JSON.stringify(await f.execute('gea_workbench_apply', {}, personal))).toContain('GEA_BUSINESS_PROFILE_REQUIRED')
   expect(f.ctx.agentPresets.defaultId).toBe(defaultId)
   expect(configured.customized).toBe(true)

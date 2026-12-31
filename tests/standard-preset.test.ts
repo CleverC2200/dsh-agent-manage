@@ -38,7 +38,10 @@ it('limits the inherited orchestration catalog and Skill tool to declared busine
   const catalogs = requests.at(-1)?.messages.filter(message => message.content.some(block => block.text?.includes('<available_skills>'))) ?? []
   expect(JSON.stringify(catalogs)).not.toContain('unrelated-business')
   expect(JSON.stringify(catalogs)).toContain('general-skill')
-  const execute = (name: string) => ctx.tools.execute({ callId: name as never, name: 'skill', arguments: { name }, agent, signal: new AbortController().signal })
+  const execute = (name: string) =>
+    ctx.tools
+      .execute({ calls: [{ type: 'tool-call', id: name as never, name: 'skill', arguments: JSON.stringify({ name }) }], agent: agent, signal: new AbortController().signal })
+      .then(batch => batch.results[0].result)
   expect(JSON.stringify(await execute('unrelated-business'))).toContain('not available for model invocation')
   expect(JSON.stringify(await execute('frozen-food-sales-operations-diagnosis'))).toContain('frozen-food-sales-operations-diagnosis')
   expect(JSON.stringify(await execute('general-skill'))).toContain('Generic fixture instructions')
@@ -110,7 +113,11 @@ it.each(['source', 'directory', 'disabled-directory'])('keeps business isolation
   )
   const agent = await agentOn(ctx, 'sales-isolation', 'sales-isolation-fixture', undefined, home)
   const execute = async (name: string) =>
-    JSON.stringify(await ctx.tools.execute({ callId: name as never, name: 'skill', arguments: { name }, agent, signal: new AbortController().signal }))
+    JSON.stringify(
+      await ctx.tools
+        .execute({ calls: [{ type: 'tool-call', id: name as never, name: 'skill', arguments: JSON.stringify({ name }) }], agent: agent, signal: new AbortController().signal })
+        .then(batch => batch.results[0].result)
+    )
   const selectedResult =
     failure === 'disabled-directory' ? 'not available for model invocation' : failure === 'source' ? 'Instructions for selected-sales' : 'Snapshot instructions for selected-sales'
   expect(await execute('selected-sales')).toContain(selectedResult)
@@ -398,7 +405,13 @@ it('keeps the four official modes and their disabled or conditional providers', 
   expect(tools(creative)).toContain('plugin_manager')
   expect(tools(standard)).not.toContain('plugin_manager')
   expect(tools(ptc)).not.toContain('plugin_manager')
-  const inspect = await ctx.tools.execute({ callId: 'creator-inspect' as never, name: 'cordis_inspect_list', arguments: {}, agent: creative, signal: new AbortController().signal })
+  const inspect = await ctx.tools
+    .execute({
+      calls: [{ type: 'tool-call', id: 'creator-inspect' as never, name: 'cordis_inspect_list', arguments: JSON.stringify({}) }],
+      agent: creative,
+      signal: new AbortController().signal
+    })
+    .then(batch => batch.results[0].result)
   expect(inspect.isError).toBe(false)
   expect(tools(minimal)).toHaveLength(1)
   expect(tools(minimal)[0]).toMatch(/bash|pwsh/)

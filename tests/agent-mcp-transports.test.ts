@@ -143,8 +143,8 @@ it('shows pending OAuth separately from a saved connection and permits cancellat
   expect(methods).toEqual(expect.arrayContaining(['initialize', 'tools/list']))
   const selected = await agentOn(ctx, 'selected-oauth', first.preset)
   const other = await agentOn(ctx, 'other-oauth', second.preset)
-  expect(ctx.tools.schemas(selected).some(tool => tool.name.endsWith('__authorized'))).toBe(true)
-  expect(ctx.tools.schemas(other).some(tool => tool.name.endsWith('__authorized'))).toBe(false)
+  expect(ctx.tools.getAll(selected).some(tool => tool.name.endsWith('__authorized'))).toBe(true)
+  expect(ctx.tools.getAll(other).some(tool => tool.name.endsWith('__authorized'))).toBe(false)
   const authorized = new LoopbackOAuthClientProvider(
     'user-mcp__oauth',
     {},
@@ -204,8 +204,8 @@ it('connects SSE then replaces it with stdio using separate command, args, cwd a
   expect(methods).toEqual(expect.arrayContaining(['initialize', 'tools/list']))
   const selected = await agentOn(ctx, 'selected-transport', first.preset)
   const other = await agentOn(ctx, 'other-transport', second.preset)
-  expect(ctx.tools.schemas(selected).some(tool => tool.name.endsWith('__from_sse'))).toBe(true)
-  expect(ctx.tools.schemas(other).some(tool => tool.name.endsWith('__from_sse'))).toBe(false)
+  expect(ctx.tools.getAll(selected).some(tool => tool.name.endsWith('__from_sse'))).toBe(true)
+  expect(ctx.tools.getAll(other).some(tool => tool.name.endsWith('__from_sse'))).toBe(false)
   const cwd = join(home, 'working directory')
   await mkdir(cwd)
   const script = join(home, 'controlled-mcp.mjs')
@@ -234,19 +234,33 @@ createInterface({ input: process.stdin }).on('line', line => {
   })
   expect(changed).toMatchObject({ state: 'connected', config: { command: process.execPath, cwd, custom: { preserved: true } } })
   await streamClosed.promise
-  expect(ctx.tools.schemas(selected).some(tool => tool.name.endsWith('__from_sse'))).toBe(false)
-  const tool = ctx.tools.schemas(selected).find(tool => tool.name.endsWith('__process_details'))!.name
-  const result = await ctx.tools.execute({ callId: 'process-configuration' as never, name: tool, arguments: {}, agent: selected, signal: new AbortController().signal })
+  expect(ctx.tools.getAll(selected).some(tool => tool.name.endsWith('__from_sse'))).toBe(false)
+  const tool = ctx.tools.getAll(selected).find(tool => tool.name.endsWith('__process_details'))!.name
+  const result = await ctx.tools
+    .execute({
+      calls: [{ type: 'tool-call', id: 'process-configuration' as never, name: tool, arguments: JSON.stringify({}) }],
+      agent: selected,
+      signal: new AbortController().signal
+    })
+    .then(batch => batch.results[0].result)
   const returned = JSON.stringify(result)
   expect(returned).toContain('initialize')
   expect(returned).toContain('tools/list')
   expect(returned).toContain('one argument & two')
   expect(returned).toContain(cwd)
   expect(returned).toContain('value with spaces')
-  expect(ctx.tools.schemas(other).some(row => row.name === tool)).toBe(false)
+  expect(ctx.tools.getAll(other).some(row => row.name === tool)).toBe(false)
   await agents.mcp!.remove({ agentId: first.id, connectionId: changed.connectionId })
-  expect(ctx.tools.schemas(selected).some(row => row.name === tool)).toBe(false)
+  expect(ctx.tools.getAll(selected).some(row => row.name === tool)).toBe(false)
   expect(
-    JSON.stringify(await ctx.tools.execute({ callId: 'removed-transport' as never, name: tool, arguments: {}, agent: selected, signal: new AbortController().signal }))
+    JSON.stringify(
+      await ctx.tools
+        .execute({
+          calls: [{ type: 'tool-call', id: 'removed-transport' as never, name: tool, arguments: JSON.stringify({}) }],
+          agent: selected,
+          signal: new AbortController().signal
+        })
+        .then(batch => batch.results[0].result)
+    )
   ).toContain('AGENT_MCP_NOT_SELECTED')
 })

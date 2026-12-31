@@ -37,7 +37,7 @@ it('serves a selected Skill and materializes its real Core Session in the reques
       sessionId: agent.id,
       cwd: agent.session.header.cwd,
       preset: ctx.agentPresets.composedPreset(agent.ctx),
-      tools: ctx.tools.schemas(agent).map(row => row.name),
+      tools: ctx.tools.getAll(agent).map(row => row.name),
       commands: ctx.commands.list(agent).map(row => row.name)
     })
   )

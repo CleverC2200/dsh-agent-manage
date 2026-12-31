@@ -413,13 +413,13 @@ it('keeps a real Core Session running after discovery failure and recovers its t
   await turn(f.ctx, agent, 'Discover the tools again for this same Session.')
   expect(requests.at(-1)?.tools?.map(tool => tool.name)).toContain('mcp__gea-gateway__query_business_data')
   expect(listTools).toHaveBeenCalledTimes(failedAttempts + 1)
-  const executed = await f.ctx.tools.execute({
-    callId: 'recovered-query' as never,
-    name: 'mcp__gea-gateway__query_business_data',
-    arguments: {},
-    agent,
-    signal: new AbortController().signal
-  })
+  const executed = await f.ctx.tools
+    .execute({
+      calls: [{ type: 'tool-call', id: 'recovered-query' as never, name: 'mcp__gea-gateway__query_business_data', arguments: JSON.stringify({}) }],
+      agent: agent,
+      signal: new AbortController().signal
+    })
+    .then(batch => batch.results[0].result)
   expect(executed.isError).toBe(false)
   expect(executed.value).toBe('{"status":"completed"}')
 

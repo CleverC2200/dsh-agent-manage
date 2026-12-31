@@ -12,7 +12,7 @@ it('selects the base resource and materializes its returned preset in the reques
   expect(f.selection.preset).toBe(request.id)
   expect(f.agent.session.header).toMatchObject({ cwd: request.cwd, agentPreset: f.selection.preset })
   expect(profileFor(f.ctx.agentPresets.composedPreset(f.agent.ctx)!)).toMatchObject({ consumerCode: 'base-safety-stock', crossConsumers: ['sales_forecast'] })
-  expect(f.ctx.tools.schemas(f.agent).map(row => row.name)).toContain('subagent')
+  expect(f.ctx.tools.getAll(f.agent).map(row => row.name)).toContain('subagent')
   await f.login()
   await turn(f.ctx, f.agent, 'Continue the selected inventory task.')
   const tools = requests.at(-1)?.tools?.map(row => row.name) ?? []

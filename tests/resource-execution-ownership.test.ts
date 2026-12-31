@@ -76,13 +76,13 @@ test('the fixed official Skill and tool registries execute Manage computation on
     for (const field of ['base_plan_qty', 'base_actual_to_cutoff_qty', 'prior_base_actual_qty', 'prior_target_actual_qty', 'target_yoy_growth', 'target_mom_growth'])
       row[field] = String(row[field])
   const execute = () =>
-    runtime.tools.execute({
-      callId: 'pure-calculation',
-      name: 'forecast_compute',
-      arguments: input,
-      agent,
-      signal: new AbortController().signal
-    })
+    runtime.tools
+      .execute({
+        calls: [{ type: 'tool-call', id: 'pure-calculation', name: 'forecast_compute', arguments: JSON.stringify(input) }],
+        agent: agent,
+        signal: new AbortController().signal
+      })
+      .then(batch => batch.results[0].result)
   const absent = await execute()
   assert.equal(absent.isError, true)
   assert.match(JSON.stringify(absent), /FORECAST_CAPABILITY_DISABLED/)

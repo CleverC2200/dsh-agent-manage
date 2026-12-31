@@ -108,7 +108,8 @@ it('exposes authenticated configuration operations and rejects disabled selectio
         method: 'POST',
         headers: { 'content-type': 'application/json', origin },
         body: JSON.stringify(value)
-      })
+      }),
+      ctx.connection.createPeer({ principal: { kind: 'owner' } })
     )
   expect((await post(USER_AGENT_ROUTES.save, { name: 'Attacker', description: '', prompt: 'x', enabled: true }, 'https://elsewhere.example')).status).toBe(403)
   const response = await post(USER_AGENT_ROUTES.save, { name: '可选助手', description: '', prompt: 'PERSONAL_INSTRUCTIONS', enabled: true })
@@ -128,7 +129,7 @@ it('exposes authenticated configuration operations and rejects disabled selectio
   expect((await post(USER_AGENT_ROUTES.save, { ...saved, name: '' })).status).toBe(400)
   await post(USER_AGENT_ROUTES.enabled, { id: saved.id, enabled: false })
   expect((await post(USER_AGENT_ROUTES.select, { id: saved.id })).status).toBe(400)
-  expect(await (await handler.fetch(new Request(`http://localhost${USER_AGENT_ROUTES.list}`))).json()).toContainEqual(
+  expect(await (await handler.fetch(new Request(`http://localhost${USER_AGENT_ROUTES.list}`), ctx.connection.createPeer({ principal: { kind: 'owner' } }))).json()).toContainEqual(
     expect.objectContaining({ id: saved.id, publication: 'disabled' })
   )
   await agents.dispose()
@@ -185,9 +186,10 @@ it('binds a trusted Cube reference to the actual Core revision and revokes remov
   const handler = ctx.connection.createSharedFetchHandler('/api')
   const post = (path: string, value: unknown) =>
     handler.fetch(
-      new Request(`http://localhost${path}`, { method: 'POST', headers: { origin: 'http://localhost', 'content-type': 'application/json' }, body: JSON.stringify(value) })
+      new Request(`http://localhost${path}`, { method: 'POST', headers: { origin: 'http://localhost', 'content-type': 'application/json' }, body: JSON.stringify(value) }),
+      ctx.connection.createPeer({ principal: { kind: 'owner' } })
     )
-  const catalog = await (await handler.fetch(new Request(`http://localhost${USER_AGENT_ROUTES.cubeSources}`))).json()
+  const catalog = await (await handler.fetch(new Request(`http://localhost${USER_AGENT_ROUTES.cubeSources}`), ctx.connection.createPeer({ principal: { kind: 'owner' } }))).json()
   expect(catalog).toEqual([{ sourceRef: 'trusted-cube', name: 'Trusted Cube', enabled: true, available: true }])
   expect((await post(USER_AGENT_ROUTES.cubeEnabled, { sourceRef: 'trusted-cube', enabled: true, consumerCode: 'forged' })).status).toBe(400)
   expect((await post(USER_AGENT_ROUTES.save, { id: 'trusted-cube', name: 'Changed plugin', prompt: 'x', enabled: true })).status).toBe(400)

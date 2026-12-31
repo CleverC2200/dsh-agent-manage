@@ -42,7 +42,9 @@ async function fixture() {
   }
   onTestFinished(mountBusinessPrompts(ctx, business as never, createCapabilityRegistry([])))
   const execute = (name: string, agent?: Awaited<ReturnType<typeof agentOn>>) =>
-    ctx.tools.execute({ callId: name as never, name, arguments: {}, agent, signal: new AbortController().signal })
+    ctx.tools
+      .execute({ calls: [{ type: 'tool-call', id: name as never, name: name, arguments: JSON.stringify({}) }], agent: agent, signal: new AbortController().signal })
+      .then(batch => batch.results[0].result)
   return { ctx, home, resources, calls, execute }
 }
 
@@ -107,13 +109,20 @@ it('a named child of an ordinary Session inherits the actual ordinary preset and
       { global: true }
     )
   )
-  const result = await f.ctx.tools.execute({
-    callId: 'inventory-role-child' as never,
-    name: 'subagent',
-    arguments: { description: '基地库存经营分析 Agent', prompt: 'Explain the inventory rules.', run_in_background: false },
-    agent: parent,
-    signal: new AbortController().signal
-  })
+  const result = await f.ctx.tools
+    .execute({
+      calls: [
+        {
+          type: 'tool-call',
+          id: 'inventory-role-child' as never,
+          name: 'subagent',
+          arguments: JSON.stringify({ description: '基地库存经营分析 Agent', prompt: 'Explain the inventory rules.', run_in_background: false })
+        }
+      ],
+      agent: parent,
+      signal: new AbortController().signal
+    })
+    .then(batch => batch.results[0].result)
   expect(result.isError).toBe(false)
   expect(children).toHaveLength(1)
   expect(JSON.stringify(children)).toContain('"preset":"standard"')
