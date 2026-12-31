@@ -123,7 +123,7 @@ function allocationNetwork(demands: FairDemand[], capacities: FairCapacity[]) {
   }
 }
 
-export function fairAllocate(rawDemands: FairDemand[], rawCapacities: FairCapacity[]) {
+export function fairAllocate(rawDemands: FairDemand[], rawCapacities: FairCapacity[], reserved: ReadonlyMap<string, number> = new Map()) {
   const valid = (value: number) => Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER
   if (rawDemands.some(row => !row.id || !valid(row.quantity)) || rawCapacities.some(row => !row.id || !valid(row.quantity))) throw Error('产能与需求必须为非负有限数')
   if (new Set(rawDemands.map(row => row.id)).size !== rawDemands.length || new Set(rawCapacities.map(row => row.id)).size !== rawCapacities.length)
@@ -133,6 +133,12 @@ export function fairAllocate(rawDemands: FairDemand[], rawCapacities: FairCapaci
   const fixed = new Float64Array(demands.length).fill(-1)
   const amounts = new Float64Array(demands.length)
   let remainingCount = demands.length
+  for (const [index, demand] of demands.entries()) {
+    const quantity = reserved.get(demand.id)
+    if (quantity === undefined) continue
+    fixed[index] = quantity
+    remainingCount--
+  }
   const targets = (rate: number) => {
     for (let i = 0; i < demands.length; i++) amounts[i] = fixed[i] < 0 ? demands[i].quantity * rate : fixed[i]
     return amounts

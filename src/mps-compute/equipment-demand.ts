@@ -1,4 +1,4 @@
-import { allocateSeriesDays } from './series-days.ts'
+import { allocatePrioritizedDays } from './series-days.ts'
 import { transferSupplyPaths, type MpsPlanInput } from './plan.ts'
 
 type Quantity = number | null
@@ -11,6 +11,7 @@ type Product = {
   series: string
   resourceIds: string[]
   odm: boolean
+  dual?: boolean
 }
 type Line = { resourceId: string; base: string; days: Quantity; dailyTons: Quantity; capacity: Quantity }
 type Series = { resourceId: string; series: string; dailyPieces: Quantity; days: Quantity; products: { code: string }[]; capacityPieces: Quantity }
@@ -82,6 +83,24 @@ export function allocateEquipmentDemand(month: string, products: Product[], line
   }
   type Assignment = (typeof assignments)[number]
   function distribute(entries: Assignment[], capacity: Quantity, metric: 'demand' | 'demandTons', output: 'capacity' | 'capacityPieces' | 'seriesTons') {
+    if (
+      capacity !== null &&
+      entries.some(a => a.row.dual) &&
+      entries.reduce((total, a) => total + (a.row[metric] ?? Infinity) * a.share, 0) > capacity &&
+      entries.some(a => !a.row.dual)
+    ) {
+      const first = entries.filter(a => !a.row.dual)
+      const required = first.reduce<Quantity>((sum, a) => (sum === null || a.row[metric] === null ? null : sum + a.row[metric] * a.share), 0)
+      const reserved = Math.min(capacity, required ?? capacity)
+      distribute(first, reserved, metric, output)
+      distribute(
+        entries.filter(a => a.row.dual),
+        required === null ? null : capacity - reserved,
+        metric,
+        output
+      )
+      return
+    }
     const groups = [...Map.groupBy(entries, a => a.row.category).values()]
     const needs = groups.map(group => group.map(a => (a.row[metric] === null ? null : a.row[metric] * a.share)))
     const capacities = divideCapacity(
@@ -110,9 +129,10 @@ export function allocateEquipmentDemand(month: string, products: Product[], line
     const demands = sources.map(source => {
       const members = bySource.get(source) ?? []
       const demand = members.reduce<Quantity>((sum, { row, share }) => (sum === null || row.demand === null ? null : sum + row.demand * share), 0)
-      return { ...source, demand, members }
+      const protectedDemand = members.filter(a => !a.row.dual).reduce<Quantity>((sum, { row, share }) => (sum === null || row.demand === null ? null : sum + row.demand * share), 0)
+      return { ...source, demand, protectedDemand, members }
     })
-    const days = allocateSeriesDays(line.dailyTons === 0 ? 0 : line.days, demands)
+    const days = allocatePrioritizedDays(line.dailyTons === 0 ? 0 : line.days, demands)
     sources.forEach((source, index) => {
       source.days = days[index]
       source.capacityPieces = source.days !== null && source.dailyPieces !== null ? source.days * source.dailyPieces : null
