@@ -189,7 +189,7 @@ export function deriveMetrics(data: MetricData): Record<string, Metric> {
     '万元',
     '日发货源未税金额，与财务月度未税收入为不同来源，不混加'
   )
-  put('库存量', inventory === null ? null : inventory / 10000, '万箱', '基地库存，所选版本与截止日前最新快照')
+  put('库存量', inventory === null ? null : inventory / 10000, '万件', '基地库存，所选版本与截止日前最新快照')
   const invalid = missing(orders, 'invalid'),
     need = aggregate(orders, 'demand'),
     shortage = aggregate(orders, 'shortage')
@@ -277,7 +277,7 @@ export function deriveMetrics(data: MetricData): Record<string, Metric> {
   )
   if (result['可发货天数'].value !== null && available !== null && daily !== null) {
     const format = (value: number) => (value / 10000).toLocaleString('zh-CN', { maximumSignificantDigits: 8 })
-    result['可发货天数'].detail = `同范围可用库存${format(available)}万箱 ÷ 计划日均需求${format(daily)}万箱/天；分子不是实物库存，分母不是期间实际发货量的日均。`
+    result['可发货天数'].detail = `同范围可用库存${format(available)}万件 ÷ 计划日均需求${format(daily)}万件/天；分子不是实物库存，分母不是期间实际发货量的日均。`
   }
   if (data.shippableBasis === 'order-workbench') {
     const parts = workbenchShippableComponents(supply, data.shippableBaseScope)
@@ -285,7 +285,7 @@ export function deriveMetrics(data: MetricData): Record<string, Metric> {
     put('可发货天数', parts ? parts.inventory / parts.demand : null, '天', note)
     if (parts) {
       const format = (value: number) => (value / 10000).toLocaleString('zh-CN', { maximumSignificantDigits: 8 })
-      result['可发货天数'].detail = `现存库存${format(parts.inventory)}万箱 ÷ 计划日均需求${format(parts.demand)}万箱/天。口径与订单工作台一致。`
+      result['可发货天数'].detail = `现存库存${format(parts.inventory)}万件 ÷ 计划日均需求${format(parts.demand)}万件/天。口径与订单工作台一致。`
     }
   }
   if (zero) {
