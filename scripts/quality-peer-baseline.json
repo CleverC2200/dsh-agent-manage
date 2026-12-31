@@ -3,7 +3,7 @@
   "repositories": [
     {
       "repo": "dsh-agent-workbench",
-      "head": "24c384d54228308e0b6d12f2ee6e5f18e2cb9171"
+      "head": "fca75bfa426a53853bab23d9b0068494cc574d54"
     },
     {
       "repo": "dsh-agent-manage",
@@ -11,7 +11,7 @@
     },
     {
       "repo": "dsh-gea-plugin",
-      "head": "eeb3f64293cea6c8372fb8d7ffa57187c7e9ebc7"
+      "head": "ec53f04af19dd424d0418a570ead6c3ca792a920"
     }
   ]
 }

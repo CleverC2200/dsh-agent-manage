@@ -2,9 +2,9 @@ import { mkdtemp, mkdir, readFile, rm, writeFile, realpath, symlink } from 'node
 import { homedir, tmpdir } from 'node:os'
 import { isAbsolute, relative, resolve, join } from 'node:path'
 import { onTestFinished } from 'vitest'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Context } from '@deepseek-ai/cordis'
-import { load } from 'js-yaml'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml, stringifyEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import * as company from '../src/runtime/standard-preset.js'
 import { BusinessResources } from '../src/runtime/business-resources.js'
 import { core, officialModulePath } from './official-core-input.js'
@@ -52,7 +52,7 @@ export async function presetHarness(options: PresetHarnessOptions = {}) {
   await symlink(join(core, 'packages/preset/agent-preset'), join(dir, 'node_modules/@deepseek-ai/dsh-agent-preset'), process.platform === 'win32' ? 'junction' : 'dir')
   await writeFile(join(home, 'package.json'), '{"name":"preset-test-installation"}\n')
   await writeFile(join(bundle, 'package.json'), JSON.stringify({ name: 'test-bundle', version: '1.0.0', dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
-  const base = load(await readFile(join(core, 'packages/bundle/base/cordis.patch.yml'), 'utf8'), { schema: entryListSchema }) as { insert: { id: string; config?: unknown }[] }[]
+  const base = parseEntryYaml(await readFile(join(core, 'packages/bundle/base/cordis.patch.yml'), 'utf8')) as { insert: { id: string; config?: unknown }[] }[]
 
   const providers = new Set([
     'timer',
@@ -66,6 +66,7 @@ export async function presetHarness(options: PresetHarnessOptions = {}) {
     'llm',
     'session',
     'session-persistence-jsonl',
+    'session-data-persisted',
     'session-projection',
     'user-questions',
     'agent',
@@ -107,13 +108,16 @@ export async function presetHarness(options: PresetHarnessOptions = {}) {
       if (row.id === 'session-persistence-jsonl') return { ...row, config: { root: join(home, 'sessions') } }
       return row
     })
-  const webBase = load(await readFile(join(core, 'packages/bundle/web-app/cordis.patch.yml'), 'utf8'), { schema: entryListSchema }) as {
+  const webBase = parseEntryYaml(await readFile(join(core, 'packages/bundle/web-app/cordis.patch.yml'), 'utf8')) as {
+    id?: string
+    config?: Record<string, unknown>
     insert?: { id: string; config?: Record<string, unknown> }[]
   }[]
   const webProviders = new Set(['workspace', 'file-upload', 'session-controller', 'schedule', 'cordis-host-runner', 'cordis-inspect-providers'])
   entries.push(...(webBase.flatMap(patch => patch.insert ?? []).filter(row => webProviders.has(row.id)) as never[]))
   entries.push({ id: 'connection', name: '@deepseek-ai/dsh-client-connection', config: { trustedHosts: [] } } as never)
-  const officialRegistry = webBase.flatMap(patch => patch.insert ?? []).find(row => row.id === 'agent-preset-registry')!
+  const registry = base.flatMap(patch => patch.insert ?? []).find(row => row.id === 'agent-preset-registry')!
+  const officialRegistry = { ...registry, ...webBase.find(row => row.id === 'agent-preset-registry')!, disabled: false }
   entries.push(
     (options.companyBundle === undefined
       ? { id: 'agent-preset-registry', name: '@deepseek-ai/dsh-agent-preset-registry', config: { default: 'auto-negotiation' } }
@@ -121,17 +125,15 @@ export async function presetHarness(options: PresetHarnessOptions = {}) {
   )
   entries.push({ id: 'subagent-model-selection-settings', name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings' } as never)
   for (const id of ['standard', 'minimal', 'ptc', 'cordis']) {
-    const rows = load(await readFile(join(core, `packages/bundle/web-app/presets/${id}.patch.yml`), 'utf8'), { schema: entryListSchema }) as { insert: never[] }[]
+    const rows = parseEntryYaml(await readFile(join(core, `packages/bundle/web-app/presets/${id}.patch.yml`), 'utf8')) as { insert: never[] }[]
     entries.push(...rows[0].insert)
   }
   if (options.companyBundle === undefined) {
     if (options.fullManage) entries.push({ id: 'dsh-agent-manage', name: 'cordis:company-manage', config: { geaMcp: false, sources: [], ...options.manageConfig } } as never)
     else if (process.env.PRESET_RED_BASELINE !== '1') entries.push({ id: 'company-presets', name: 'cordis:company-presets' } as never)
   }
-  const { dump } = await import('js-yaml')
-  const managePatch =
-    options.companyBundle === 'manage' ? (load(await readFile(resolve(import.meta.dirname, '../cordis.patch.yml'), 'utf8'), { schema: entryListSchema }) as unknown[]) : []
-  await writeFile(join(bundle, 'cordis.patch.yml'), dump([{ insert: entries }, ...managePatch], { schema: entryListSchema }))
+  const managePatch = options.companyBundle === 'manage' ? (parseEntryYaml(await readFile(resolve(import.meta.dirname, '../cordis.patch.yml'), 'utf8')) as unknown[]) : []
+  await writeFile(join(bundle, 'cordis.patch.yml'), stringifyEntryYaml([{ insert: entries }, ...managePatch]))
   await writeFile(join(dir, 'cordis.yml'), '[]\n')
   await writeFile(
     join(dir, 'cordis.patch.yml'),
@@ -153,7 +155,7 @@ export async function presetHarness(options: PresetHarnessOptions = {}) {
     installAnchor: join(home, 'package.json'),
     cwd: home,
     home,
-    overlays: [],
+    overlayPaths: [],
     telemetryDisabledEnv: undefined
   }
   const startupMessages: { type: string; args: string[] }[] = options.startupMessages ?? []
@@ -225,20 +227,20 @@ export async function presetHarness(options: PresetHarnessOptions = {}) {
   return { ctx: await start(), start, home, profile, startupMessages }
 }
 
-export async function agentOn(ctx: Context, id: string, preset?: string, seed?: readonly unknown[], cwd = core) {
+export async function agentOn(ctx: Context, id: string, preset?: string, seed?: readonly SessionEvent[], cwd = core) {
   const { SessionId } = await official('@deepseek-ai/dsh-session')
   const selected = (await ctx.agentPresets.resolve(preset)).id
-  return (
-    await ctx.agents.create({
-      sessionId: SessionId(id),
-      meta: { cwd, agentPreset: selected },
-      agentOptions: { provider: 'local', model: 'test' },
-      ...(seed ? { seed: seed as never } : {}),
-      setup: async agentCtx => {
-        await ctx.agentPresets.mount(agentCtx, preset)
-      }
-    })
-  ).agent
+  const sessionId = SessionId(id)
+  const meta = { cwd, agentPreset: selected }
+  const options = {
+    agentOptions: { provider: 'local', model: 'test' },
+    setup: async (agentCtx: Context) => {
+      await ctx.agentPresets.mount(agentCtx, preset)
+    }
+  }
+  if (!seed) return (await ctx.agents.create({ sessionId, meta, ...options })).agent
+  const data = await ctx.sessionData.create(sessionId, meta, { seed })
+  return (await ctx.agents.createFromData(data, options)).agent
 }
 
 export interface CompletionToolStep {
@@ -301,9 +303,14 @@ export async function completion(
 }
 
 export async function history(repetitions: number, task = '') {
-  const { Session, SessionId } = await official('@deepseek-ai/dsh-session')
+  const { SessionId } = await official('@deepseek-ai/dsh-session')
   const { createUserMessage, createMessage } = await official('@deepseek-ai/dsh-llm')
-  const session = Session.create(SessionId('seed'))
+  const { Context: Host } = await official('@deepseek-ai/cordis')
+  const { MemorySessionDataService, createUnpublishedSession } = await official('@deepseek-ai/dsh-agent-loop-testkit')
+  const context = new Host()
+  onTestFinished(() => context.fiber.dispose())
+  await context.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(context, { id: SessionId('seed') })
   for (let turn = 1; turn <= 3; turn++) {
     session.append('turn/start', { turn })
     session.append(
@@ -354,9 +361,8 @@ export async function record(name: string, observation: unknown): Promise<void> 
 }
 
 export async function officialStandardDocument() {
-  const { dump } = await import('js-yaml')
-  const rows = load(await readFile(join(core, 'packages/bundle/web-app/presets/standard.patch.yml'), 'utf8'), { schema: entryListSchema }) as {
+  const rows = parseEntryYaml(await readFile(join(core, 'packages/bundle/web-app/presets/standard.patch.yml'), 'utf8')) as {
     insert: { config: { plugins: unknown } }[]
   }[]
-  return { content: dump(rows[0].insert[0].config.plugins, { schema: entryListSchema }) }
+  return { content: stringifyEntryYaml(rows[0].insert[0].config.plugins) }
 }

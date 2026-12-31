@@ -1,6 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { load } from 'js-yaml'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { composeStandardPreset, MINIMAL_SYSTEM_PROMPT } from '../src/runtime/standard-preset.js'
 import { expect, it, vi } from 'vitest'
 import { agentOn, completion, history, official, presetHarness, record, turn } from './core-preset-harness.js'
@@ -339,14 +338,14 @@ it('keeps standard capabilities while replacing the company persona and automati
   const { ctx } = await presetHarness()
   const standard = await ctx.agentPresets.readDocument('standard')
   const composed = await ctx.agentPresets.readDocument('auto-negotiation')
-  const expected = (load(standard.content, { schema: entryListSchema }) as { name: string; config?: unknown }[]).filter(row => row.name !== '@deepseek-ai/dsh-agent-instructions')
+  const expected = (parseEntryYaml(standard.content) as { name: string; config?: unknown }[]).filter(row => row.name !== '@deepseek-ai/dsh-agent-instructions')
   expected.find(row => row.name === '@deepseek-ai/dsh-persona')!.config = {
     prefix: MINIMAL_SYSTEM_PROMPT + '\n\n' + (await readFile('business-resources/orchestration/prompt.md', 'utf8')),
     suffix: '',
     complete: true,
     includeRuntimeContext: false
   }
-  const actual = load(composed.content, { schema: entryListSchema }) as { name: string; config?: unknown }[]
+  const actual = parseEntryYaml(composed.content) as { name: string; config?: unknown }[]
   expect(actual.filter(row => row.name !== 'dsh-agent-manage/user-agent-skills')).toEqual(expected)
   expect(actual.find(row => row.name === 'dsh-agent-manage/user-agent-skills')).toMatchObject({ id: 'user-agent-skills', config: { inheritSkills: true } })
 })

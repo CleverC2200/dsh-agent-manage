@@ -4,8 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, it, onTestFinished } from 'vitest'
-import { load, dump } from 'js-yaml'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml, stringifyEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import type { PresetHarnessOptions } from './core-preset-harness.js'
 
 it('uses the ordinary bundle default and preserves explicit official choices without changing user settings', async () => {
@@ -37,9 +36,9 @@ it('uses the ordinary bundle default and preserves explicit official choices wit
     expect(await readFile(fixture.profile.patchPath, 'utf8')).toBe(before)
     await restarted.fiber.dispose()
     const bundlePath = join(fixture.profile.dir, 'node_modules/test-bundle/cordis.patch.yml')
-    const layers = load(await readFile(bundlePath, 'utf8'), { schema: entryListSchema }) as unknown[]
+    const layers = parseEntryYaml(await readFile(bundlePath, 'utf8')) as unknown[]
 
-    await writeFile(bundlePath, dump(layers.slice(0, 1), { schema: entryListSchema }))
+    await writeFile(bundlePath, stringifyEntryYaml(layers.slice(0, 1)))
     input.waitForResources = false
     const removed = await fixture.start()
     expect(removed.agentPresets.defaultId).toBe(selectedDefault ?? 'standard')

@@ -13,7 +13,9 @@ const { default: Tools } = await official('@deepseek-ai/dsh-tools')
 const { default: SystemPrompt } = await official('@deepseek-ai/dsh-system-prompt')
 const { default: Skills } = await official('@deepseek-ai/dsh-skill')
 const { createScope } = await official('@deepseek-ai/dsh-scope')
-const { Session, SessionId } = await official('@deepseek-ai/dsh-session')
+const { MemorySessionDataService, createUnpublishedSession } = await official('@deepseek-ai/dsh-agent-loop-testkit')
+const { default: Projections } = await official('@deepseek-ai/dsh-session-projection')
+const { SessionId } = await official('@deepseek-ai/dsh-session')
 
 test('the fixed official Skill and tool registries execute Manage computation only for an actually enabled Catalog suite', async t => {
   const root = await mkdtemp(join(tmpdir(), 'manage-actual-registry-'))
@@ -41,6 +43,8 @@ test('the fixed official Skill and tool registries execute Manage computation on
   await catalog.load()
   await catalog.mergeSources([{ id: 'fixture', url: source, local: true }])
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(Projections)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(Tools)
   await ctx.plugin(Skills)
@@ -63,10 +67,7 @@ test('the fixed official Skill and tool registries execute Manage computation on
   const agent = {
     id,
     ctx: undefined as unknown,
-    session: Session.create(id, [], {
-      ...Session.create(id).header,
-      cwd: root
-    })
+    session: await createUnpublishedSession(ctx, { id, meta: { cwd: root } })
   }
   agent.ctx = createScope(runtime, agent).ctx
   const reference = JSON.parse(await readFile(new URL('./fixtures/forecast-v2-reference.json', import.meta.url), 'utf8'))
