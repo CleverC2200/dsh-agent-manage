@@ -1,9 +1,8 @@
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from './business-resources.js'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml, stringifyEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { entryListProblem, type PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
-import { dump, load } from 'js-yaml'
 
 export const MINIMAL_SYSTEM_PROMPT = `You are the smartest and most useful AI assistant in the world, capable of helping users complete all tasks.
 
@@ -31,7 +30,7 @@ export async function composeStandardPreset(
   additions: StandardPresetAdditions = {}
 ): Promise<PresetDefinition> {
   const document = await registry.readDocument('standard')
-  const plugins = load(document.content, { schema: entryListSchema })
+  const plugins = parseEntryYaml(document.content)
   const problem = entryListProblem(plugins)
   if (problem) throw Error(`INVALID_STANDARD_PRESET: ${problem}`)
   const rows = (plugins as Plugin[]).filter(row => row.name !== '@deepseek-ai/dsh-agent-instructions')
@@ -60,7 +59,7 @@ export async function composeStandardPreset(
     const invalid = entryListProblem([row])
     if (invalid) throw Error(`INVALID_STANDARD_PRESET_ADDITION: ${invalid}`)
     visit([row], true)
-    rows.push(...(load(dump([row], { schema: entryListSchema }), { schema: entryListSchema }) as Plugin[]))
+    rows.push(...(parseEntryYaml(stringifyEntryYaml([row])) as Plugin[]))
   }
   return { ...metadata, plugins: rows }
 }

@@ -1,4 +1,5 @@
-import { standingMountFor } from '@deepseek-ai/dsh-agent-preset-registry'
+import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+import type {} from './user-agent-skills.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -335,13 +336,29 @@ export class AgentMcp {
     const link = this.associations.find(row => row.agentId === selected.id && row.connectionId === connectionId)
     if (!link?.enabled) return false
     if (connection.sourceAgentId === selected.id) {
-      const mount = standingMountFor(agent.ctx)
-      const declaration = mount && [...mount.tree.entries()].find(row => row.options.name === 'dsh-agent-manage/user-agent-skills')
-      const references = declaration?.options.config?.sourceMcpConnections
-      return Array.isArray(references) && references.includes(connectionId)
+      return this.ctx.agentPresets.serviceFor(agent, 'userAgentSourceConnections')?.includes(connectionId) === true
     }
     return !link.retired
   }
+  private readonly toolNames = new Set<string>()
+
+  registerTool(name: string, register: () => () => void): () => void {
+    if (this.closed || this.toolNames.has(name)) throw Error('AGENT_MCP_REGISTRATION_UNAVAILABLE')
+    this.toolNames.add(name)
+    try {
+      this.syncMasks()
+      const dispose = register()
+      return () => {
+        dispose()
+        if (this.toolNames.delete(name) && !this.closed) this.syncMasks()
+      }
+    } catch (error) {
+      this.toolNames.delete(name)
+      this.syncMasks()
+      throw error
+    }
+  }
+
   private syncing = false
   private syncMasks(): void {
     if (this.syncing) return
@@ -361,7 +378,7 @@ export class AgentMcp {
           this.masks.delete(agent)
           stop()
         }
-      const tools = this.ctx.tools.schemas().map(row => row.name)
+      const tools = [...this.toolNames]
       for (const agent of agents) {
         const deny = tools.filter(
           name => name.startsWith('mcp__user-mcp__') && !this.definitions.some(row => name.startsWith(this.prefix(row)) && this.permits(agent, row.connectionId))

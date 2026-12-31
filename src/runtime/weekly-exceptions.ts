@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { runReportCall } from './report-call.js'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import type { GeaMcpService } from './gea-mcp.js'
@@ -47,15 +48,8 @@ export function weeklyExceptionsTool(host: Context) {
       let sequence = 0
       async function dispatch(name: string, parameters: Record<string, unknown>) {
         signal.throwIfAborted()
-        const response = await host.tools.execute({
-          name,
-          arguments: parameters,
-          agent,
-          signal,
-          parent: exec.token,
-          rootCallId: exec.rootCallId,
-          callId: ToolCallId(exec.callId + ':weekly:' + ++sequence)
-        })
+        const response = await runReportCall(host, exec, signal, ToolCallId(exec.callId + ':weekly:' + ++sequence), name, parameters)
+        if (response.isError && response.error.info?.code === 'UNKNOWN_TOOL') throw Error('当前会话未向报告开放所需工具，请核对会话模式和工具授权')
         if (response.isError)
           throw Error(
             response.content

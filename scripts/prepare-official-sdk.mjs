@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { verifySDKArtifacts, writeSDKArtifacts } from './sdk-artifact-cache.mjs'
 
+const windowsRcHead = '8f9cd993bccded99b4b01fe517f3823dfc61a1f5'
+
 function supportedCore(coreHead) {
   const registry = json(new URL('../../dsh-gea-plugin/scripts/supported-cores.json', import.meta.url))
   const selectedHead = coreHead === undefined ? json(new URL('../../dsh-gea-plugin/scripts/current-core.json', import.meta.url)).adaptation : coreHead
@@ -18,7 +20,15 @@ function supportedCore(coreHead) {
   if (
     !/^[a-f0-9]{40}$/.test(selected.head) ||
     !/^[a-f0-9]{64}$/.test(selected.lockSha256) ||
-    !['pnpm@11.7.0', 'pnpm@11.11.0'].includes(selected.packageManager) ||
+    (selected.head === windowsRcHead
+      ? registry.filter(entry => entry.head === selected.head).length !== 1 ||
+        selected.version !== '0.4.0-rc.1' ||
+        selected.packageManager !== 'pnpm@11.28.5' ||
+        selected.lockSha256 !== '88b40220178458517c960c51cecaa731983d906430e1f2ea82c61036cf7425e0' ||
+        createHash('sha256')
+          .update(JSON.stringify(selected.sdk ?? {}))
+          .digest('hex') !== '759c2788d18be548f6eee1bb14cf04bb78d880469103340ec768495af40fcb8c'
+      : !['pnpm@11.7.0', 'pnpm@11.11.0'].includes(selected.packageManager)) ||
     selected.nodeMajor !== 24
   )
     refuse('SDK_AUTHORITY_REQUIRED', 'registered head, original lock and exact toolchain')
@@ -405,11 +415,15 @@ export function prepareOfficialSDK(options) {
       writeFileSync(dependencyReceipt, JSON.stringify(dependencyState(), null, 2) + '\n')
     }
     if (!reused) {
-      const tsc = resolve(core, 'node_modules/typescript/bin/tsc')
-      run(process.execPath, ['--max-old-space-size=4096', tsc, '-b', 'tsconfig.host.json'], core)
-      run('corepack', ['pnpm', 'exec', 'tsdown', '--config-loader', 'native', '--env.DSH_BUILD_FACE', 'host'], core)
-      run(process.execPath, [tsc, '-b', 'tsconfig.client.json'], core)
-      run('corepack', ['pnpm', 'exec', 'tsdown', '--config-loader', 'native', '--env.DSH_BUILD_FACE', 'client'], core, false, clientBuild(core)?.env)
+      if (identity.coreCommit === windowsRcHead) {
+        run('corepack', ['pnpm', 'run', 'build:lib'], core, false, { ...clientBuild(core).env, DSH_TYPESCRIPT_COMPILER: 'typescript7' })
+      } else {
+        const tsc = resolve(core, 'node_modules/typescript/bin/tsc')
+        run(process.execPath, ['--max-old-space-size=4096', tsc, '-b', 'tsconfig.host.json'], core)
+        run('corepack', ['pnpm', 'exec', 'tsdown', '--config-loader', 'native', '--env.DSH_BUILD_FACE', 'host'], core)
+        run(process.execPath, [tsc, '-b', 'tsconfig.client.json'], core)
+        run('corepack', ['pnpm', 'exec', 'tsdown', '--config-loader', 'native', '--env.DSH_BUILD_FACE', 'client'], core, false, clientBuild(core)?.env)
+      }
       writeSDKArtifacts(core, identity)
     }
     if (options.withWeb) {

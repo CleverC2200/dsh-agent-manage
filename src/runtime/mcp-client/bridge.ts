@@ -1,4 +1,4 @@
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { resolveReconnectPolicy, startConnection, type ConnectionHandle } from './connection.js'
 import { validateConfig } from './config.js'
 import type { Config } from './config.js'
@@ -53,7 +53,11 @@ function toToolHost(ctx: Context): ToolHost {
         if (typeof register !== 'function') {
           throw new Error('the host context does not expose a tool registry — the "tools" service is required')
         }
-        return register.call(registry.tools, definition)
+        const mount = () => register.call(registry.tools, definition)
+        if (!definition.name.startsWith('mcp__user-mcp__')) return mount()
+        const scopes = ctx.get('agentMcpScopes')
+        if (!scopes) throw Error('AGENT_MCP_SCOPE_UNAVAILABLE')
+        return scopes.registerTool(definition.name, mount)
       }
     },
     getService: serviceName => optionalService(ctx, serviceName)
@@ -65,10 +69,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const reconnect = resolveReconnectPolicy(config.reconnect, `mcp-client(${config.serverName}): reconnect`)
 
   ctx.effect(() => {
-    let names = activeServerNames.get(ctx.root)
+    let names = activeServerNames.get(ctx[Context.root])
     if (!names) {
       names = new Set()
-      activeServerNames.set(ctx.root, names)
+      activeServerNames.set(ctx[Context.root], names)
     }
     if (names.has(config.serverName)) {
       throw new Error(`market-mcp-client: serverName "${config.serverName}" is already in use by another bridge instance — pick a unique serverName`)
@@ -81,10 +85,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const credentials = optionalService(ctx, 'credentials')
   const connection = startConnection(host, config, reconnect, credentials)
 
-  let active = connections.get(ctx.root)
+  let active = connections.get(ctx[Context.root])
   if (!active) {
     active = new Map()
-    connections.set(ctx.root, active)
+    connections.set(ctx[Context.root], active)
   }
   active.set(config.serverName, connection)
   ctx.effect(() => {

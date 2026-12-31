@@ -67,8 +67,8 @@ importers:
         specifier: link:../../official-latest-standard/packages/client/ui-primitives
         version: link:../../official-latest-standard/packages/client/ui-primitives
       '@deepseek-ai/dsh-hooks-claude-code':
-        specifier: link:../../official-latest-standard/packages/hooks/hooks-claude-code
-        version: link:../../official-latest-standard/packages/hooks/hooks-claude-code
+        specifier: link:../../official-latest-standard/packages/experimental/hooks-claude-code
+        version: link:../../official-latest-standard/packages/experimental/hooks-claude-code
       '@deepseek-ai/dsh-llm':
         specifier: link:../../official-latest-standard/packages/llm/llm
         version: link:../../official-latest-standard/packages/llm/llm

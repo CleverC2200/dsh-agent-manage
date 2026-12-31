@@ -7,7 +7,6 @@ export interface GeaScopeHost {
   agents: { list(): GeaScopeAgent[] }
   agentPresets: { composedPreset(ctx: GeaScopeAgent['ctx']): string | undefined }
   tools: {
-    schemas(): { name: string }[]
     guard(check: (exec: { name: string; agent?: GeaScopeAgent }) => string | undefined): () => void
   }
 
@@ -18,7 +17,7 @@ function isGatewayTool(name: string): boolean {
   return name.startsWith('mcp__gea_gateway__') || name.startsWith('mcp__gea-gateway__')
 }
 
-export function restrictGeaMcp(host: GeaScopeHost, permits: (agent: GeaScopeAgent, name: string) => boolean, watch?: (listener: () => void) => () => void) {
+export function restrictGeaMcp(host: GeaScopeHost, permits: (agent: GeaScopeAgent, name: string) => boolean, registered: () => Iterable<string>, watch?: (listener: () => void) => () => void) {
   const masks = new Map<GeaScopeAgent, { key: string; dispose: () => void }>()
   let updating = false
   let closed = false
@@ -33,11 +32,7 @@ export function restrictGeaMcp(host: GeaScopeHost, permits: (agent: GeaScopeAgen
     if (closed || updating) return
     updating = true
     try {
-      const names = host.tools
-        .schemas()
-        .map(tool => tool.name)
-        .filter(isGatewayTool)
-        .sort()
+      const names = [...registered()].filter(isGatewayTool).sort()
       const agents = new Set(host.agents.list())
       for (const [agent, mask] of masks) {
         if (!agents.has(agent)) {
