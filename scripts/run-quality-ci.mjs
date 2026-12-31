@@ -144,11 +144,6 @@ try {
       if (npmManager !== 'npm@11.11.0' || execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim() !== npmManager.slice('npm@'.length))
         refuse('QUALITY_TOOLCHAIN_REQUIRED', 'Workbench npm@11.11.0')
       run('npm', ['ci', '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund'], workbench.path)
-      if (manifest.core === '8f9cd993bccded99b4b01fe517f3823dfc61a1f5' && process.platform === 'linux') {
-        run('git', ['diff', '--summary'], core)
-        chmodSync(resolve(core, 'vendor/cordis/bin.js'), 0o644)
-        run('git', ['diff', '--stat'], core)
-      }
       run('corepack', ['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline'], manifest.repositories.find(entry => entry.repo === 'dsh-gea-plugin').path)
 
       for (const targets of Object.values(JSON.parse(readFileSync('tsconfig.official-paths.json', 'utf8')).compilerOptions.paths)) {
@@ -156,6 +151,11 @@ try {
       }
     }
     run('corepack', ['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline'])
+    if (manifest.core === '8f9cd993bccded99b4b01fe517f3823dfc61a1f5' && process.platform === 'linux') {
+      run('git', ['diff', '--summary'], core)
+      chmodSync(resolve(core, 'vendor/cordis/bin.js'), 0o644)
+      run('git', ['status', '--porcelain'], core)
+    }
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'dependencies-prepared=true\n')
     if (phase === 'quality') {
       const checks = await runQualityChecks([{ name: 'check:static', execute: () => run('corepack', ['pnpm', 'run', 'check:static:ci']) }])

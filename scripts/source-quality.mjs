@@ -33,8 +33,7 @@ function plan() {
     pull.base.repo?.full_name === 'CleverC2200/dsh-agent-manage' &&
     pull.head?.ref === 'codex/windows-04-953-344' &&
     pull.head.repo?.full_name === 'CleverC2200/dsh-agent-manage'
-  if (!workingTree && pull && pull.base?.ref !== 'main' && !windowsReview)
-    throw Error('SOURCE_PR_TARGET_MAIN_REQUIRED: retarget the PR to main; freeze build inputs by SHA')
+  if (!workingTree && pull && pull.base?.ref !== 'main' && !windowsReview) throw Error('SOURCE_PR_TARGET_MAIN_REQUIRED: retarget the PR to main; freeze build inputs by SHA')
   const head = (!workingTree && process.env.SOURCE_HEAD_SHA) || event.pull_request?.head?.sha || event.after || git('rev-parse', 'HEAD').trim()
   if (git('rev-parse', head) !== git('rev-parse', 'HEAD')) throw Error('SOURCE_HEAD_MISMATCH')
   const base = process.env.SOURCE_BASE_SHA || event.pull_request?.base?.sha || event.before || (workingTree ? head : undefined)

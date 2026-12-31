@@ -17,7 +17,12 @@ function isGatewayTool(name: string): boolean {
   return name.startsWith('mcp__gea_gateway__') || name.startsWith('mcp__gea-gateway__')
 }
 
-export function restrictGeaMcp(host: GeaScopeHost, permits: (agent: GeaScopeAgent, name: string) => boolean, registered: () => Iterable<string>, watch?: (listener: () => void) => () => void) {
+export function restrictGeaMcp(
+  host: GeaScopeHost,
+  permits: (agent: GeaScopeAgent, name: string) => boolean,
+  registered: () => Iterable<string>,
+  watch?: (listener: () => void) => () => void
+) {
   const masks = new Map<GeaScopeAgent, { key: string; dispose: () => void }>()
   let updating = false
   let closed = false

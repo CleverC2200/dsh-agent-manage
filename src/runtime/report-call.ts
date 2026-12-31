@@ -8,14 +8,7 @@ type ReportContext = ToolRunContext & {
   callBinding?(name: string, args: unknown, signal: AbortSignal): Promise<ToolExecutionResult>
 }
 
-export async function runReportCall(
-  host: Context,
-  parent: ReportContext,
-  signal: AbortSignal,
-  callId: ToolCallId,
-  name: string,
-  parameters: Record<string, unknown>
-) {
+export async function runReportCall(host: Context, parent: ReportContext, signal: AbortSignal, callId: ToolCallId, name: string, parameters: Record<string, unknown>) {
   const agent = parent.agent
   if (!agent) throw Error('报告工具需要已授权的业务会话')
   const gateway = host.get('geaMcp') as GeaMcpService | undefined
