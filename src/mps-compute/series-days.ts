@@ -23,3 +23,23 @@ export function allocateSeriesDays(days: number | null, series: SeriesDemand[]) 
   }
   return allocated
 }
+
+export function allocatePrioritizedDays(days: number | null, series: (SeriesDemand & { protectedDemand: number | null })[]) {
+  const standard = allocateSeriesDays(days, series)
+  if (days === null || standard.some(value => value === null) || !series.some(row => row.demand !== row.protectedDemand)) return standard
+  if (series.every((row, i) => !row.demand || (standard[i] ?? 0) * (row.dailyPieces ?? 0) >= row.demand - 1e-9)) return standard
+  const meetsMinimum = (row: SeriesDemand) => (row.demand ?? 0) >= (row.dailyPieces ?? 0) * (0.5 - Number.EPSILON * 4)
+  const first = allocateSeriesDays(
+    days,
+    series.map(row => ({ ...row, demand: meetsMinimum(row) ? row.protectedDemand : 0 }))
+  )
+  const remaining = days - first.reduce<number>((sum, value) => sum + (value ?? 0), 0)
+  const extra = allocateSeriesDays(
+    remaining,
+    series.map((row, i) => ({
+      ...row,
+      demand: meetsMinimum(row) ? Math.max(0, (row.demand ?? 0) - Math.max(row.protectedDemand ?? 0, (first[i] ?? 0) * (row.dailyPieces ?? 0))) : 0
+    }))
+  )
+  return first.map((value, i) => (value === null || extra[i] === null ? null : value + extra[i]))
+}

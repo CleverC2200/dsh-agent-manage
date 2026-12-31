@@ -7,12 +7,13 @@ export interface JointDemand {
   options: { resourceId: string; usage: { resourceId: string; share: number }[] }[]
 }
 
-export function jointAllocate(demands: JointDemand[], capacities: { id: string; quantity: number }[]) {
+export function jointAllocate(demands: JointDemand[], capacities: { id: string; quantity: number }[], reserved: ReadonlyMap<string, number> = new Map()) {
   if (demands.every(row => row.options.every(option => option.usage.length === 1 && option.usage[0].resourceId === option.resourceId && option.usage[0].share === 1))) {
     if (demands.some(row => row.options.some(option => !capacities.some(resource => resource.id === option.resourceId)))) throw Error('联合产能分配引用未知资源')
     const result = fairAllocate(
       demands.map(row => ({ id: row.id, quantity: row.quantity, resources: row.options.map(option => option.resourceId) })),
-      capacities
+      capacities,
+      reserved
     )
     return {
       allocations: result.allocations.map(row => ({ ...row, usage: [{ resourceId: row.resourceId, share: 1 }] })),
@@ -21,6 +22,10 @@ export function jointAllocate(demands: JointDemand[], capacities: { id: string; 
   }
   const selected = demands.filter(row => row.quantity > 0 && row.options.length > 0).toSorted((a, b) => a.id.localeCompare(b.id))
   const fixed = new Map<string, number>()
+  for (const demand of selected) {
+    const quantity = reserved.get(demand.id)
+    if (quantity !== undefined) fixed.set(demand.id, Math.min(1, quantity / demand.quantity))
+  }
   const resourceIndex = new Map(capacities.map((row, index) => [row.id, index]))
   const choices = selected.flatMap((demand, index) => demand.options.map(option => ({ demand, index, option })))
   const scale = capacities.map(resource =>
@@ -97,4 +102,12 @@ export function jointAllocate(demands: JointDemand[], capacities: { id: string; 
     allocations,
     demands: selected.map(demand => ({ id: demand.id, allocated: allocations.filter(row => row.demandId === demand.id).reduce((sum, row) => sum + row.quantity, 0) }))
   }
+}
+
+export function allocateBeforeOem(demands: JointDemand[], capacities: { id: string; quantity: number }[], later: JointDemand[]) {
+  const first = jointAllocate(demands, capacities)
+  if (!later.length || !demands.some(row => row.options.length > 1)) return first.allocations
+  const reserved = new Map(first.demands.map(row => [row.id, row.allocated]))
+  const assignments = jointAllocate([...demands, ...later], capacities, reserved)
+  return assignments.allocations.filter(item => reserved.has(item.demandId))
 }
