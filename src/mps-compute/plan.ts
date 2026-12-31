@@ -1,6 +1,7 @@
+import { supplySources, type OemSource } from './oem.ts'
 import { computeMpsWorkflow, mpsAvailableInventory, mpsExpectedShipment, type MpsWorkflowInput, type MpsWorkflowRow } from './workflow.ts'
 import { resolveMpsRules, ruleProductionDays, ruleStopsResource, ruleApplies } from './constraint-rules.ts'
-import { jointAllocate } from './joint-allocation.ts'
+import { allocateBeforeOem } from './joint-allocation.ts'
 
 export interface MpsPlanInput extends MpsWorkflowInput {
   estimatedClosing?: { draftId: string; month: string; rows: { base: string; code: string; quantity: number }[] }
@@ -9,6 +10,8 @@ export interface MpsPlanInput extends MpsWorkflowInput {
   transferProducts?: { base: string; code: string }[]
   transferRoutes?: { from: string; to: string; code: string; month?: string }[]
   odmSupplies?: { supplierId: string; base: string; code: string; month?: string }[]
+  oemSources?: OemSource[]
+  oemCatalogMonth?: string | null
   odmProductCodes?: string[]
   odmConflicts?: { code: string; reason: string }[]
   planSourceIssues?: string[]
@@ -16,6 +19,9 @@ export interface MpsPlanInput extends MpsWorkflowInput {
 export interface MpsPlannedRow extends Omit<MpsWorkflowRow, 'evaluation'> {
   evaluation: 'capacity-constrained'
   supplyMode: 'internal' | 'odm'
+  oemRequest: number | null
+  oemRequestTons: number | null
+  oemReason: string
   odmArrival: number | null
   odmArrivalTons: number | null
   scheduledTons: number | null
@@ -68,6 +74,9 @@ const plannedRow = (row: MpsWorkflowRow): MpsPlannedRow => ({
   missing: structuredClone(row.missing),
   evaluation: 'capacity-constrained',
   supplyMode: 'internal',
+  oemRequest: null,
+  oemRequestTons: null,
+  oemReason: '',
   odmArrival: null,
   odmArrivalTons: null,
   mainPlan: null,
@@ -122,7 +131,7 @@ export function solveMpsPlan(input: MpsPlanInput) {
     const values = coefficientIndex.get(rowKey(base, code)) ?? []
     return values.length === 1 && finite(values[0].tonsPerPiece) && values[0].tonsPerPiece > 0 ? values[0].tonsPerPiece : null
   }
-  const odmCodes = new Set([...(input.odmProductCodes ?? []), ...(input.odmSupplies ?? []).map(row => row.code), ...(input.odmConflicts ?? []).map(row => row.code)])
+  const { odmCodes, oem } = supplySources(input)
   const internalCodes = new Set(candidates.map(row => row.code))
   const rows = reference.rows.map(source => {
     const row = plannedRow(source)
@@ -230,6 +239,7 @@ export function solveMpsPlan(input: MpsPlanInput) {
     const eligible = new Map<string, string[]>()
     const remote = new Map<string, string[]>()
     const supplyPaths = new Map<string, Map<string, TransferRoute[]>>()
+    const oemEligible = new Set<string>()
     const odmOptions = new Map<string, { supplierId: string; base: string; path: TransferRoute[]; weight: number | null }>()
     for (const row of monthRows) {
       if (month !== input.context.month) {
@@ -364,6 +374,17 @@ export function solveMpsPlan(input: MpsPlanInput) {
       eligible.set(row.id, ownReady)
       row.candidateResources = own
       remote.set(row.id, otherReady)
+      const source = oem.get(row.code)
+      if (source) {
+        if (source.kind === 'pending') row.oemReason = source.reason
+        else if (input.oemCatalogMonth !== undefined && input.oemCatalogMonth !== month) row.oemReason = '未取得当月OEM主数据，不跨月分流'
+        else if (row.automaticDemandStopped) row.oemReason = '已停止自动补货，不转OEM'
+        else if (resolved.rules.some(rule => rule.effect.kind === 'self-only' && (rule.strength === '硬' || rule.accepted) && ruleApplies(rule, row)))
+          row.oemReason = '必须自产，禁止转OEM'
+        else if (source.kind === 'dual' && row.requiredProduction !== 0 && !ownReady.length && !otherReady.length) row.oemReason = '缺可用自产隧道或调拨路径'
+        else if (source.kind === 'oem' && (own.length || other.length)) row.oemReason = 'OEM与人工自产配置冲突'
+        else oemEligible.add(row.id)
+      }
       const routePending =
         !own.length && !other.length && reference.ruleEvaluations.length
           ? [
@@ -380,7 +401,7 @@ export function solveMpsPlan(input: MpsPlanInput) {
         ...commonMissing,
         ...(row.requiredProduction !== 0 && weight === null ? ['缺唯一有效件吨系数'] : []),
         ...(row.requiredProductionTons !== null && !finite(row.requiredProductionTons) ? ['生产吨数超出有效范围'] : []),
-        ...(row.requiredProduction !== 0 && !own.length && !other.length && !routePending.length && !odmOptions.has(row.id) ? [missingLine] : []),
+        ...(row.requiredProduction !== 0 && !own.length && !other.length && !routePending.length && !odmOptions.has(row.id) && !oemEligible.has(row.id) ? [missingLine] : []),
         ...(row.requiredProduction !== 0 && (own.length || other.length) && !ownReady.length && !otherReady.length
           ? [blockedByDelistedSupplier ? '供应基地SKU已下市，停止自动补货生产' : '缺有效成型机台账、月度批准分配或生产日历']
           : []),
@@ -389,72 +410,6 @@ export function solveMpsPlan(input: MpsPlanInput) {
       ]
     }
     const demandRows = monthRows.filter(row => row.supplyMode === 'internal' && !row.planMissing.length && row.requiredProduction !== null)
-    const demands = demandRows
-      .filter(row => (row.requiredProductionTons ?? 0) > 0)
-      .map(row => ({
-        id: row.id,
-        quantity: row.requiredProductionTons ?? 0,
-        options: optionsFor(row, eligible.get(row.id) ?? [])
-      }))
-    const local = jointAllocate(
-      demands,
-      [...capacityMap].map(([id, quantity]) => ({ id, quantity }))
-    )
-    const remainingCapacity = new Map(
-      [...capacityMap].map(([id, capacity]) => [
-        id,
-        Math.max(
-          0,
-          capacity - local.allocations.reduce((sum, row) => sum + row.quantity * row.usage.filter(item => item.resourceId === id).reduce((total, item) => total + item.share, 0), 0)
-        )
-      ])
-    )
-    const localOutput = new Map(local.demands.map(row => [row.id, row.allocated]))
-    const imports = demandRows
-      .filter(row => (remote.get(row.id) ?? []).length && (row.requiredProductionTons ?? 0) > (localOutput.get(row.id) ?? 0))
-      .map(row => ({
-        id: row.id,
-        quantity: Math.max(0, (row.requiredProductionTons ?? 0) - (localOutput.get(row.id) ?? 0)),
-        options: optionsFor(row, remote.get(row.id) ?? [])
-      }))
-    const supplemental = jointAllocate(
-      imports,
-      [...remainingCapacity].map(([id, quantity]) => ({ id, quantity }))
-    )
-    const outputs = [...local.allocations, ...supplemental.allocations]
-    const demandsById = Map.groupBy(demandRows, item => item.id)
-    const resourcesById = new Map(monthResources.map(item => [item.resourceId, item]))
-    for (const allocation of outputs) {
-      const row = demandsById.get(allocation.demandId)?.[0]
-      const resource = resourcesById.get(allocation.resourceId)
-      const weight = weights.get(allocation.demandId)
-      if (!row || !resource || weight === undefined) continue
-      allocations.push({
-        month,
-        base: resource.base,
-        demandBase: row.base,
-        code: row.code,
-        rowId: row.id,
-        resourceId: resource.resourceId,
-        resourceUsage: allocation.usage,
-        tons: allocation.quantity,
-        quantity: allocation.quantity / weight,
-        path: resource.base === row.base ? [] : (supplyPaths.get(row.id)?.get(resource.base) ?? [])
-      })
-    }
-    for (const resource of monthResources) {
-      const assigned = allocations.filter(row => row.month === month && row.resourceUsage.some(item => item.resourceId === resource.resourceId))
-      const usedTons = (row: (typeof allocations)[number]) =>
-        row.tons * row.resourceUsage.filter(item => item.resourceId === resource.resourceId).reduce((sum, item) => sum + item.share, 0)
-      const total = assigned.reduce((sum, row) => sum + usedTons(row), 0)
-      if (resource.capacity !== null && total > resource.capacity)
-        assigned.forEach(row => {
-          const ratio = ((resource.capacity ?? 0) / total) * (1 - 1e-12)
-          row.tons *= ratio
-          row.quantity *= ratio
-        })
-    }
-    const regularForMonth = allocations.filter(row => row.month === month)
     type TransferAllocation = Pick<(typeof odmArrivals)[number], 'rowId' | 'path' | 'tons' | 'quantity'>
     const limitTransfers = (items: TransferAllocation[], reserved: TransferAllocation[]) => {
       for (const rule of resolved.rules) {
@@ -478,7 +433,68 @@ export function solveMpsPlan(input: MpsPlanInput) {
         }
       }
     }
-    limitTransfers(regularForMonth, [])
+    const demandsById = Map.groupBy(demandRows, item => item.id)
+    const resourcesById = new Map(monthResources.map(item => [item.resourceId, item]))
+    const regularForMonth: typeof allocations = []
+    const remaining = new Map(capacityMap)
+    const active = demandRows.filter(row => (row.requiredProductionTons ?? 0) > 0)
+    const pathsFor = (row: MpsPlannedRow) => [...(eligible.get(row.id) ?? []), ...(remote.get(row.id) ?? [])]
+    const protectedTunnels = new Set(active.filter(row => !oemEligible.has(row.id)).flatMap(pathsFor))
+    const tiers = Map.groupBy(active, row => oemEligible.has(row.id) && pathsFor(row).some(id => protectedTunnels.has(id)))
+    const suppliedTons = new Map<string, number>()
+    for (const tier of [false, true]) {
+      const members = tiers.get(tier) ?? []
+      if (!members.length) continue
+      for (const stage of [eligible, remote]) {
+        const requests = (rows: MpsPlannedRow[], options: (row: MpsPlannedRow) => string[]) =>
+          rows.flatMap(row => {
+            const ids = options(row)
+            const quantity = (row.requiredProductionTons ?? 0) - (suppliedTons.get(row.id) ?? 0)
+            return ids.length && quantity > 0 ? [{ id: row.id, quantity, options: optionsFor(row, ids) }] : []
+          })
+        const demands = requests(members, row => stage.get(row.id) ?? [])
+        if (!demands.length) continue
+        const later = tier ? [] : requests(tiers.get(true) ?? [], pathsFor)
+        const outputs = allocateBeforeOem(
+          demands,
+          [...remaining].map(([id, quantity]) => ({ id, quantity })),
+          later
+        )
+        const batch: typeof allocations = []
+        for (const allocation of outputs) {
+          const row = demandsById.get(allocation.demandId)?.[0]
+          const resource = resourcesById.get(allocation.resourceId)
+          const weight = weights.get(allocation.demandId)
+          if (!row || !resource || weight === undefined) continue
+          batch.push({
+            month,
+            base: resource.base,
+            demandBase: row.base,
+            code: row.code,
+            rowId: row.id,
+            resourceId: resource.resourceId,
+            resourceUsage: allocation.usage,
+            tons: allocation.quantity,
+            quantity: allocation.quantity / weight,
+            path: resource.base === row.base ? [] : (supplyPaths.get(row.id)?.get(resource.base) ?? [])
+          })
+        }
+
+        limitTransfers(batch, regularForMonth)
+        for (const item of batch) {
+          if (item.tons <= 0) continue
+          const ratio = Math.min(1, ...item.resourceUsage.map(usage => (remaining.get(usage.resourceId) ?? 0) / (item.tons * usage.share)))
+          if (ratio < 1) {
+            item.tons *= ratio
+            item.quantity *= ratio
+          }
+          for (const usage of item.resourceUsage) remaining.set(usage.resourceId, Math.max(0, (remaining.get(usage.resourceId) ?? 0) - item.tons * usage.share))
+          suppliedTons.set(item.rowId, (suppliedTons.get(item.rowId) ?? 0) + item.tons)
+          regularForMonth.push(item)
+          allocations.push(item)
+        }
+      }
+    }
     const regularByRow = Map.groupBy(regularForMonth, row => row.rowId)
     for (const row of monthRows) {
       const supply = odmOptions.get(row.id)
@@ -546,6 +562,11 @@ export function solveMpsPlan(input: MpsPlanInput) {
         row.unfulfilled = Math.max(0, (row.requiredProduction ?? 0) - own - suppliedImports)
         const tolerance = Math.max(1, row.requiredProduction ?? 0) * 1e-8
         if (row.unfulfilled <= tolerance) row.unfulfilled = 0
+        if (oemEligible.has(row.id)) {
+          row.oemRequest = row.unfulfilled
+          const weight = weights.get(row.id)
+          row.oemRequestTons = row.unfulfilled === 0 ? 0 : weight === undefined ? null : row.unfulfilled * weight
+        }
         row.fulfillment = (row.requiredProduction ?? 0) > 0 ? Math.min(1, (own + suppliedImports) / (row.requiredProduction ?? 1)) : 1
         const available = (mpsAvailableInventory(row) ?? 0) + production + arrival + incoming - outgoing
         row.fulfilledDemand = Math.min(row.expectedShipment ?? row.demand ?? 0, Math.max(0, available))

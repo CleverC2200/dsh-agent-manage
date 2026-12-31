@@ -252,3 +252,106 @@ test('半天步长覆盖需求，富余留空，不足按稳定顺序分尾数�
   assert.deepEqual(split(25, [0, null, 20]), [0, null, null])
   assert.deepEqual(split(null, [0, 20]), [0, null])
 })
+
+test('共享隧道先保其他产品，双来源只转余额，OEM需求不冲销未验证缺口', () => {
+  const input = sample()
+  input.oemSources = [{ code: 'A', kind: 'dual' }]
+  const plan = solveMpsPlan(input)
+  const rows = plan.rows.filter(row => row.month === input.context.month)
+  for (const code of ['B', 'C']) assert.ok(Math.abs(rows.find(row => row.code === code).mainPlan - 100) < 1e-6)
+  const dual = rows.find(row => row.code === 'A')
+  assert.ok(Math.abs(dual.mainPlan - 40) < 1e-6)
+  assert.ok(Math.abs(dual.oemRequest - 60) < 1e-6)
+  assert.equal(dual.unfulfilled, dual.oemRequest)
+  assert.equal(dual.odmArrival, 0)
+  assert.equal(dual.closingInventory, 0)
+  assert.equal(plan.odmArrivals.length, 0)
+  assert.equal(rows.find(row => row.code === 'U').oemRequest, null)
+  const report = buildCapacityReport(input, plan)
+  const sku = report.productDetails.find(row => row.code === 'A')
+  assert.ok(Math.abs(sku.oemDemand - 60) < 1e-6)
+  assert.ok(Math.abs(sku.oemDemandTons - 6) < 1e-6)
+  assert.ok(Math.abs(sku.demand + sku.oemDemand - dual.demand) < 1e-6)
+  assert.ok(Math.abs(selectCapacityScope(report, { month: input.context.month }).demand.value - 24) < 1e-6)
+})
+
+test('双来源不抢同系列半天产能，已有整段富余可复用，缺件吨不能推算委外', () => {
+  const input = sample()
+  input.oemSources = [{ code: 'A', kind: 'dual' }]
+  input.tunnelSeries = [
+    { resourceId: 'T', series: '共线', codes: ['A', 'B'], dailyPieces: 30 },
+    { resourceId: 'T', series: 'C', codes: ['C'], dailyPieces: 20 }
+  ]
+  input.productionDays[0].days = 9
+  input.resources[0].dailyTons = 10
+  const plan = solveMpsPlan(input)
+  const report = buildCapacityReport(input, plan)
+  const [a, b, c] = ['A', 'B', 'C'].map(code => report.productDetails.find(row => row.code === code))
+  assert.deepEqual([a.demand, b.demand, c.demand], [20, 100, 100])
+  assert.ok(Math.abs(a.oemDemand - 80) < 1e-7)
+  assert.equal(plan.rows.find(row => row.code === 'A').oemRequest, 0)
+  assert.deepEqual(
+    report.tunnelSeries.slice(0, 2).map(row => row.days),
+    [4, 5]
+  )
+  input.unitWeights = input.unitWeights.filter(row => row.code !== 'A')
+  const missing = solveMpsPlan(input)
+  assert.equal(missing.rows.find(row => row.code === 'A').oemRequest, null)
+  assert.equal(buildCapacityReport(input, missing).productDetails.find(row => row.code === 'A').oemDemand, null)
+})
+
+test('其他产品可以改用备用隧道时不提前转OEM，且自产品硬约束不能被分流', () => {
+  const input = sample()
+  input.oemSources = [{ code: 'A', kind: 'dual' }]
+  input.planCandidates.push({ base: '甲', code: 'B', resourceId: 'OTHER' })
+  const first = solveMpsPlan(input).rows.find(row => row.code === 'A')
+  assert.equal(first.oemRequest, 0)
+  input.planCandidates.pop()
+  input.constraints.rules.local = [{ id: 'self', description: '必须自产', strength: '硬', effect: { kind: 'self-only' } }]
+  const blocked = solveMpsPlan(input).rows.find(row => row.code === 'A')
+  assert.equal(blocked.oemRequest, null)
+  assert.match(blocked.oemReason, /禁止转OEM/)
+  assert.ok(blocked.mainPlan > 40)
+})
+
+test('调拨先保共用隧道的非双来源需求，限额释放的吨数可用于本地双来源', () => {
+  const input = sample()
+  input.oemSources = [{ code: 'A', kind: 'dual' }]
+  input.productionDays[0].days = 18
+  input.products[1].base = '乙'
+  input.report[1].base = '乙'
+  input.history[1].base = '乙'
+  input.openingInventory[1].base = '乙'
+  input.unitWeights.push({ base: '乙', code: 'B', tonsPerPiece: 0.1 })
+  input.constraints.safetyDays.push({ base: '乙', days: 0 })
+  input.transferRoutes = [{ code: 'B', from: '甲', to: '乙' }]
+  input.transferProducts = [{ code: 'B', base: '乙' }]
+  confirmNoExistingInventoryMovements(input)
+  const plan = solveMpsPlan(input)
+  const first = plan.rows.filter(row => row.month === input.context.month)
+  assert.ok(Math.abs(first.find(row => row.code === 'A').oemRequest - 100) < 1e-6)
+  assert.ok(Math.abs(first.find(row => row.code === 'B' && row.base === '乙').transferIn - 80) < 1e-6)
+  input.constraints.rules.local = [{ id: 'cap', description: '调拨上限', strength: '硬', effect: { kind: 'transfer-limit', value: 5 } }]
+  const limited = solveMpsPlan(input)
+  const rows = limited.rows.filter(row => row.month === input.context.month)
+  assert.ok(Math.abs(rows.find(row => row.code === 'A').oemRequest - 70) < 1e-6)
+  assert.ok(Math.abs(rows.find(row => row.code === 'B' && row.base === '乙').transferIn - 50) < 1e-6)
+  assert.equal(rows.find(row => row.code === 'B' && row.base === '乙').transferIn, rows.find(row => row.code === 'B' && row.base === '甲').transferOut)
+})
+
+test('双来源保留半天门槛，零需求不占产能，未确定日产件数时不填OEM零值', () => {
+  const input = sample()
+  input.oemSources = [{ code: 'A', kind: 'dual' }]
+  input.tunnelSeries[0].dailyPieces = 300
+  input.productionDays[0].days = 5
+  const report = buildCapacityReport(input, solveMpsPlan(input))
+  const dual = report.productDetails.find(row => row.code === 'A')
+  assert.equal(report.tunnelSeries[0].days, 0)
+  assert.ok(Math.abs(dual.oemDemand - 100) < 1e-7)
+  input.tunnelSeries[0].dailyPieces = null
+  const unknown = buildCapacityReport(input, solveMpsPlan(input))
+  assert.equal(unknown.productDetails.find(row => row.code === 'A').oemDemand, null)
+  input.categoryDemand[0].quantity = 0
+  const zero = buildCapacityReport(input, solveMpsPlan(input))
+  assert.equal(zero.productDetails.find(row => row.code === 'A').oemDemand, 0)
+})
