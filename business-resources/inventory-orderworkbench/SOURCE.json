@@ -116,12 +116,12 @@
     {
       "path": "skills/operations-workbook-exception-import/SKILL.md",
       "sourceSha256": "d34fa207cb3be262b1cc30eab65cfc1177f4c1ebb215279fd8fa2d0caa9ddff0",
-      "packagedSha256": "2632ebadea7b140340f66499ef3b3083a14f9b737f17366abaad5b4b5c757f51"
+      "packagedSha256": "6ca182151290e08fbf3d48a2083d5dde2958700674e3abb799c898f3b832db29"
     },
     {
       "path": "skills/operations-workbook-exception-import/references/workbench-write-contract.md",
       "sourceSha256": "fcb74ee08ebea5a667669d62a212e0580664f4a033a767415ecc92b8a7ca4bf6",
-      "packagedSha256": "f7aca838b4cc43be21104f10c10a05b1231df421b8bda21398eb67aeede37ff7"
+      "packagedSha256": "46e01fafc38a297bd4f5ab169c486d190a9da81d2d4aa074efe67981e404e0cf"
     },
     {
       "path": "skills/operations-kpi-performance-analysis/references/ontime-contract.md",
