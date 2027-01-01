@@ -116,7 +116,7 @@ it('a named child of an ordinary Session inherits the actual ordinary preset and
           type: 'tool-call',
           id: 'inventory-role-child' as never,
           name: 'subagent',
-          arguments: JSON.stringify({ description: '基地库存经营分析 Agent', prompt: 'Explain the inventory rules.', run_in_background: false })
+          arguments: JSON.stringify({ description: '基地库存经营分析 Agent', prompt: 'Explain the inventory rules.' })
         }
       ],
       agent: parent,
@@ -124,6 +124,7 @@ it('a named child of an ordinary Session inherits the actual ordinary preset and
     })
     .then(batch => batch.results[0].result)
   expect(result.isError).toBe(false)
+  await f.ctx.subagents.waitForTreeWork(parent)
   expect(children).toHaveLength(1)
   expect(JSON.stringify(children)).toContain('"preset":"standard"')
   expect(JSON.stringify(children)).toContain('"parentSessionId":"ordinary-parent"')

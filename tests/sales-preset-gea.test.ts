@@ -189,8 +189,9 @@ it.each(salesRoles)('$name gives actual child Sessions the same business preset 
     { global: true }
   )
   try {
-    const result = await f.execute('subagent', { description: '核对原销售范围', prompt: 'Continue with the original Consumer scope and evidence.', run_in_background: false })
+    const result = await f.execute('subagent', { description: '核对原销售范围', prompt: 'Continue with the original Consumer scope and evidence.' })
     expect(result.isError).toBe(false)
+    await f.ctx.subagents.waitForTreeWork(f.agent)
     expect(children).toEqual([expect.objectContaining({ preset: role.id })])
     expect(JSON.stringify(children)).toContain('GEA_MCP_PLATFORM_ARGUMENT_REJECTED')
     expect(JSON.stringify(children)).toContain('42')

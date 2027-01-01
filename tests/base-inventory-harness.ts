@@ -194,7 +194,9 @@ export async function baseInventoryHarness(input: BusinessPresetHarnessInput = {
   }
   const service = createGatewayMcpService(ctx, business)
   ctx.provide('geaMcp', service)
-  await ctx.plugin({ apply: mountGeaMcp })
+  const mounted = ctx.plugin({ apply: mountGeaMcp })
+  await mounted.await()
+  onTestFinished(() => mounted.dispose())
   const releasePrompts = mountBusinessPrompts(ctx, business, capabilities)
   onTestFinished(releasePrompts)
   const login = async (prepareTools = true) => {

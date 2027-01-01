@@ -155,9 +155,9 @@ it('retains official tools and executes general work after the GEA business call
   await f.ctx.commands.execute(f.agent, '/plan off', [], new AbortController().signal)
   const child = await f.execute('subagent', {
     description: 'Check inventory summary',
-    prompt: 'Explain the parent inventory task without extending business scope.',
-    run_in_background: false
+    prompt: 'Explain the parent inventory task without extending business scope.'
   })
+  await f.ctx.subagents.waitForTreeWork(f.agent)
   await record('base-child-result', child)
   expect(child.isError).toBe(false)
   await record('base-budget-general', {
@@ -218,10 +218,10 @@ it('inherits the actual business preset in a standard child and refuses undeclar
   onTestFinished(off)
   const result = await f.execute('subagent', {
     description: 'Read base inventory',
-    prompt: 'Read the original base inventory scope and keep its business authorization.',
-    run_in_background: false
+    prompt: 'Read the original base inventory scope and keep its business authorization.'
   })
   expect(result.isError).toBe(false)
+  await f.ctx.subagents.waitForTreeWork(f.agent)
   await record('base-children-inspect', { children, result })
   expect(children).toHaveLength(1)
   expect(JSON.stringify(children)).toContain('gea-html-inventory-aqkc')

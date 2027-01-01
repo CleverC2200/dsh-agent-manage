@@ -94,10 +94,10 @@ it.each(inventoryRoles)('$name queries its own Consumer and refuses another inve
   onTestFinished(off)
   const childResult = await f.execute('subagent', {
     description: 'Check original inventory scope',
-    prompt: 'Continue the original inventory role without widening its Consumer authorization.',
-    run_in_background: false
+    prompt: 'Continue the original inventory role without widening its Consumer authorization.'
   })
   expect(childResult.isError).toBe(false)
+  await f.ctx.subagents.waitForTreeWork(f.agent)
   expect(children).toHaveLength(1)
   expect(JSON.stringify(children)).toContain(f.resource.id)
   expect(JSON.stringify(children)).toContain('GEA_MCP_PLATFORM_ARGUMENT_REJECTED')
