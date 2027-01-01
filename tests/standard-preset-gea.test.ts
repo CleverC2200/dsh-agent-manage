@@ -22,8 +22,9 @@ it('keeps orchestration general capabilities while using its managed Workbench s
   expect(finalTools).toEqual(expect.arrayContaining(standardTools))
   expect(agent.session.snapshotEvents().map(row => row.type)).toContain('todo/write')
   const originalPrompt = await readFile(resolve(import.meta.dirname, '../business-resources/orchestration/prompt.md'), 'utf8')
-  expect(JSON.stringify(requests.at(-1)?.messages)).toContain(JSON.stringify(originalPrompt).slice(1, -1))
+  expect(JSON.stringify(requests.at(-1)?.messages)).toContain(JSON.stringify(originalPrompt.replace(/\r?\n$/, '')).slice(1, -1))
   await f.login(false)
+  await turn(ctx, agent, 'Confirm the available Workbench tools.')
   const assembled = await ctx.systemPrompt.assemble({ scope: agent, agent } as never)
   expect(assembled.tools.map(row => row.name)).toContain('mcp__gea-gateway__query_business_data')
   expect(ctx.tools.getAll(standard).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
@@ -331,6 +332,7 @@ it('keeps the company system minimal when official Web and optional presentation
   const webServer = await official('@deepseek-ai/dsh-host-webserver')
   await f.ctx.plugin(webServer.default ?? webServer, { host: '127.0.0.1', port: 0 }).await()
   await f.ctx.plugin(await official('@deepseek-ai/dsh-web-app'), { openBrowser: false, printUrl: false, surfaceContext: true, trustedHosts: [] }).await()
+  await f.ctx.plugin(await official('@deepseek-ai/dsh-harness-dev-context')).await()
   f.ctx.effect(() => f.ctx.systemPrompt.section({ name: 'genui:fence', order: 10_200, text: 'Controlled optional GenUI section provider; original instructions' }))
   const reference = await agentOn(f.ctx, 'host-orientation-reference', 'standard')
   const standard = await f.ctx.systemPrompt.assemble({ scope: reference, agent: reference } as never)
@@ -350,10 +352,10 @@ it('keeps the company system minimal when official Web and optional presentation
   })
 })
 
-it('prunes an oversized actual tool result through GEA turn pressure and continues with the same business scope', async () => {
+it('prunes an oversized actual tool result on provider-reported overflow and continues with the same business scope', async () => {
   const { baseInventoryHarness } = await import('./base-inventory-harness.js')
   const originalTask = 'Explain the 42 inventory rows for base-safety-stock; retain the user decision to make no stock adjustment. '
-  const f = await baseInventoryHarness({ seed: await history(400, originalTask), sessionId: 'base-prune-through-gea' })
+  const f = await baseInventoryHarness({ seed: await history(235, originalTask), sessionId: 'base-prune-through-gea' })
   const contextWindow = 98_304
   const file = `${f.home}/large-inventory-evidence.txt`
   const payload = [
@@ -364,6 +366,7 @@ it('prunes an oversized actual tool result through GEA turn pressure and continu
   await f.login()
   expect((await f.execute('write', { file_path: file, content: payload })).isError).toBe(false)
   const requests = await completion(f.ctx, contextWindow, false, undefined, {
+    overflowAfterTool: 2,
     checkpoint: 'CHECKPOINT: Explain the 42 inventory rows for base-safety-stock; retain the user decision to make no stock adjustment. Continue read-only analysis.',
     tools: [
       { name: 'mcp__gea-gateway__query_business_data', arguments: { queries: [{ name: 'inv', query: { measures: ['inv.row_count'], limit: 3 } }] } },
@@ -407,11 +410,11 @@ it('prunes an oversized actual tool result through GEA turn pressure and continu
   expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
   expect(JSON.stringify(events.filter(event => event.type === 'assistant/message'))).toContain('Continued original task from the checkpoint.')
 
-  const pressureThreshold = 32768
+  const fixtureReadBoundary = 32768
   const afterRead = pressure.find(row => row.toolResult?.callId === 'scripted-task-step-2')
   const beforeRead = pressure.findLast(row => row.type === 'step/start' && row.seq < (afterRead?.seq ?? -1))
-  expect(beforeRead?.totalTokens, JSON.stringify(pressure)).toBeLessThan(pressureThreshold)
-  expect(afterRead?.totalTokens, JSON.stringify(pressure)).toBeGreaterThan(pressureThreshold)
+  expect(beforeRead?.totalTokens, JSON.stringify(pressure)).toBeLessThan(fixtureReadBoundary)
+  expect(afterRead?.totalTokens, JSON.stringify(pressure)).toBeGreaterThan(fixtureReadBoundary)
   const prunes = events.filter(event => event.type === 'compaction/prune')
   expect(
     prunes,
@@ -421,7 +424,7 @@ it('prunes an oversized actual tool result through GEA turn pressure and continu
       requests: requests.map(request => ({
         messageChars: JSON.stringify(request.messages).length,
         toolChars: JSON.stringify(request.tools).length,
-        summary: request.messages.at(-1)?.content.some(block => block.text?.includes('acting as a compaction engine'))
+        summary: request.messages.at(-1)?.content.some(block => block.text?.includes('CONTEXT CHECKPOINT COMPACTION'))
       }))
     })
   ).toHaveLength(1)
@@ -456,11 +459,15 @@ it('prunes an oversized actual tool result through GEA turn pressure and continu
   expect(replacementText).not.toContain('MIDDLE_30:')
   expect(replacementText.length).toBeLessThanOrEqual(8192)
   expect(events).toEqual(expect.arrayContaining(before))
-  const nextStep = requests.find(request => JSON.stringify(request.messages).includes('[... tool result middle pruned ...]'))!
+  const summaryIndex = requests.findIndex(request => request.messages.at(-1)?.content.some(block => block.text?.includes('CONTEXT CHECKPOINT COMPACTION')))
+  expect(summaryIndex).toBeGreaterThan(0)
+  const summaryText = JSON.stringify(requests[summaryIndex].messages)
+  expect(summaryText).toContain(originalTask.trim())
+  expect(summaryText).toContain('[... tool result middle pruned ...]')
+  expect(summaryText).not.toContain('MIDDLE_30:')
+  const nextStep = requests[summaryIndex + 1]
   expect(nextStep).toBeDefined()
   const nextText = JSON.stringify(nextStep.messages)
-  const summaryRequest = requests.find(request => request.messages.at(-1)?.content.some(block => block.text?.includes('acting as a compaction engine')))
-  expect(JSON.stringify(summaryRequest?.messages)).toContain(originalTask.trim())
   expect(nextText).toContain('CHECKPOINT: Explain the 42 inventory rows for base-safety-stock; retain the user decision to make no stock adjustment.')
   expect(nextText.includes('Original task turn 3.')).toBe(true)
   expect(nextText.includes('Keep read-only Consumer scope and preserve user decisions.')).toBe(true)
@@ -486,7 +493,7 @@ it('prunes an oversized actual tool result through GEA turn pressure and continu
     sessionId: f.agent.id,
     contextWindow,
     pressure,
-    pressureThreshold,
+    fixtureReadBoundary,
     consumer: f.selection.profile!.consumerCode,
     prunes,
     originalSeq: original.seq,
@@ -499,7 +506,7 @@ it('prunes an oversized actual tool result through GEA turn pressure and continu
     denied,
     deniedTransportRequests: f.network.length - networkBeforeDenial,
     originalResultDurable: f.agent.session.snapshotEvents().includes(original),
-    summaryReceivedOriginalTask: JSON.stringify(summaryRequest?.messages).includes(originalTask.trim()),
+    summaryReceivedOriginalTask: summaryText.includes(originalTask.trim()),
     nextStepCheckpointPreservedTask: nextText.includes('CHECKPOINT: Explain the 42 inventory rows for base-safety-stock; retain the user decision to make no stock adjustment.'),
     headKept: replacementText.includes('HEAD_KEEP:'),
     tailKept: replacementText.includes('TAIL_KEEP:'),

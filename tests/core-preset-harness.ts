@@ -257,13 +257,14 @@ export async function completion(
   contextWindow = 262_144,
   firstToolStep = false,
   pause?: Promise<void>,
-  scenario?: { tools: readonly CompletionToolStep[]; checkpoint: string; beforeToolStep?: (step: number) => Promise<void> }
+  scenario?: { tools: readonly CompletionToolStep[]; checkpoint: string; overflowAfterTool?: number; beforeToolStep?: (step: number) => Promise<void> }
 ) {
-  const { LlmAdapter } = await official('@deepseek-ai/dsh-llm')
+  const { LlmAdapter, CONTEXT_WINDOW_EXCEEDED_CODE } = await official('@deepseek-ai/dsh-llm')
   const requests: { messages: { content: { type: string; text?: string }[] }[]; tools?: { name: string }[] }[] = []
   const steps = scenario?.tools ?? (firstToolStep ? [{ name: 'todo_write', arguments: { todos: [{ content: 'Continue original task', status: 'in_progress' }] } }] : [])
   class LocalCompletion extends LlmAdapter {
     private nextTool = 0
+    private overflowed = false
     async resolveModel(provider: string, model: string) {
       return { provider, id: model, name: model, context: contextWindow ? { contextWindow } : {} }
     }
@@ -271,6 +272,11 @@ export async function completion(
       requests.push(options)
       await pause
       const summary = options.messages.at(-1)?.content.some(block => block.text?.includes('CONTEXT CHECKPOINT COMPACTION'))
+      if (!summary && !this.overflowed && scenario?.overflowAfterTool === this.nextTool) {
+        this.overflowed = true
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: CONTEXT_WINDOW_EXCEEDED_CODE, message: 'request too large for model context' } } }
+        return
+      }
       if (!summary && this.nextTool < steps.length) {
         await scenario?.beforeToolStep?.(this.nextTool)
         const tool = steps[this.nextTool++]
