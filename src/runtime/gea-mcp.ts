@@ -201,7 +201,14 @@ export function mountGeaMcp(ctx: Context): void {
         () => host.logger?.warn('GEA MCP discovery failed; check the current login and published tool grants.')
       )
       const stopRefresh = host.on('agent/inbox/inserted', ({ agent }) => {
-        if (service.allows(agent.id)) login.refresh(agent.id)
+        if (!service.allows(agent.id)) return
+        login.refresh(agent.id)
+        if (agent.status !== 'idle') return
+        try {
+          return agent.runMaintenance(signal => login.ready(signal))
+        } catch {
+          return
+        }
       })
 
       const stopCreation = host.on('agent/created', async ({ agent, signal }) => {
