@@ -1,7 +1,7 @@
 {
   "name": "dsh-agent-manage",
   "description": "配置个人智能体、技能和 MCP 连接，管理原生预设与资源。",
-  "version": "0.6.3-company.120.r17.2",
+  "version": "0.6.3-company.120.r17.3",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -155,6 +155,7 @@
     "@deepseek-ai/dsh-mcp-client": "0.4.0-rc.1",
     "@deepseek-ai/dsh-skill": "0.4.0-rc.1",
     "@deepseek-ai/dsh-skill-filesystem": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-session-store": "0.4.0-rc.1",
     "@deepseek-ai/dsh-tools": "0.4.0-rc.1",
     "@deepseek-ai/schemastery": "3.21.0"
   },
@@ -190,6 +191,7 @@
     "@deepseek-ai/dsh-mcp-client": "link:../../official-latest-standard/packages/mcp/mcp-client",
     "@deepseek-ai/dsh-skill": "link:../../official-latest-standard/packages/skill/skill",
     "@deepseek-ai/dsh-skill-filesystem": "link:../../official-latest-standard/packages/skill/skill-filesystem",
+    "@deepseek-ai/dsh-session-store": "link:../../official-latest-standard/packages/core/session-store",
     "@deepseek-ai/dsh-tools": "link:../../official-latest-standard/packages/core/tools",
     "@deepseek-ai/schemastery": "link:../../official-latest-standard/vendor/schemastery",
     "@eslint/js": "^9.39.5",
