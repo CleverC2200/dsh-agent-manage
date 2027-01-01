@@ -177,8 +177,8 @@ it('keeps the final official standard tools, commands and compaction provider in
   expect(ctx.commands.list(orchestration).map(row => row.name)).toContain('compact')
   expect(ctx.agentPresets.serviceFor(orchestration, 'compaction')?.constructor.name).toBe('BasicCompactionEngine')
   const minimal = await agentOn(ctx, 'minimal', 'minimal')
-  expect(ctx.commands.list(minimal).map(row => row.name)).not.toContain('compact')
-  expect(ctx.agentPresets.serviceFor(minimal, 'compaction')).toBeUndefined()
+  expect(ctx.commands.list(minimal).map(row => row.name)).toContain('compact')
+  expect(ctx.agentPresets.serviceFor(minimal, 'compaction')?.constructor.name).toBe('BasicCompactionEngine')
   await record('final-capabilities', {
     preset: 'auto-negotiation',
     tools: tools(orchestration),
@@ -366,13 +366,13 @@ it('sends only the fixed system instructions and selected user persona while ret
   const messages = agent.session.snapshotEvents().filter(event => event.type === 'system/message')
   expect(messages).toHaveLength(1)
   expect(messages[0]).toMatchObject({ data: { message: { content: [{ type: 'text', text: MINIMAL_SYSTEM_PROMPT + '\n\n用户配置的业务角色正文。' }] } } })
-  expect(
-    agent.session
-      .snapshotEvents()
-      .filter(event => event.type === 'user/message')
-      .some(event => event.data.source.kind === 'runtime-context' || event.data.source.kind === 'agent-instructions')
-  ).toBe(false)
-  expect(requests.at(-1)?.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['skill', 'read', 'write', 'edit', 'bash']))
+  const sources = agent.session
+    .snapshotEvents()
+    .filter(event => event.type === 'user/message')
+    .map(event => event.data.source)
+  expect(sources.some(source => source.kind === 'agent-instructions')).toBe(false)
+  expect(sources.filter(source => source.kind === 'runtime-context').flatMap(source => source.sections.map(section => section.name))).toEqual(['subagent:identity'])
+  expect(requests.at(-1)?.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['skill', 'read', 'write', 'edit', process.platform === 'win32' ? 'pwsh' : 'bash']))
 })
 
 it('rejects a conflicting business tool nested in a new isolated group', async () => {
@@ -398,24 +398,23 @@ it('keeps the four official modes and their disabled or conditional providers', 
       .getAll(agent)
       .map(row => row.name)
       .sort()
-  expect(tools(standard)).toContain('workflow')
-  expect(tools(ptc)).not.toContain('workflow')
-  expect(tools(creative)).toEqual(expect.arrayContaining(['workflow', 'cordis_inspect_list', 'cordis_inspect_query']))
+  expect(tools(standard)).toEqual(expect.arrayContaining(['subagent', 'subagent_fork', 'wait_agent', 'send_message', 'list_agents']))
+  expect(tools(ptc)).toEqual(['run_code'])
+  expect(tools(creative)).toEqual(expect.arrayContaining(['subagent', 'subagent_fork', 'cordis_inspect']))
   expect(tools(creative)).toContain('present')
   expect(tools(creative)).toContain('plugin_manager')
-  expect(tools(standard)).not.toContain('plugin_manager')
+  expect(tools(standard)).toContain('plugin_manager')
   expect(tools(ptc)).not.toContain('plugin_manager')
   const inspect = await ctx.tools
     .execute({
-      calls: [{ type: 'tool-call', id: 'creator-inspect' as never, name: 'cordis_inspect_list', arguments: JSON.stringify({}) }],
+      calls: [{ type: 'tool-call', id: 'creator-inspect' as never, name: 'cordis_inspect', arguments: JSON.stringify({}) }],
       agent: creative,
       signal: new AbortController().signal
     })
     .then(batch => batch.results[0].result)
   expect(inspect.isError).toBe(false)
-  expect(tools(minimal)).toHaveLength(1)
-  expect(tools(minimal)[0]).toMatch(/bash|pwsh/)
-  expect(ctx.commands.list(minimal)).toEqual([])
+  expect(tools(minimal)).toEqual([process.platform === 'win32' ? 'pwsh' : 'bash', 'read_image'].sort())
+  expect(ctx.commands.list(minimal).map(row => row.name)).toEqual(['compact'])
   expect(ctx.commands.list(creative).map(row => row.name)).toContain('compact')
   for (const agent of [standard, ptc, creative]) {
     expect(tools(agent)).not.toContain('subagent_codex')
@@ -433,6 +432,6 @@ it('keeps the four official modes and their disabled or conditional providers', 
     ptc: tools(ptc),
     creative: tools(creative),
     inspect,
-    optionalProviders: 'Codex, Claude Code and Ralph remain disabled; plugin-manager remains disabled in standard/PTC and conditional on profileContext in Creator'
+    optionalProviders: 'Codex, Claude Code and Ralph remain disabled; plugin-manager is available in standard and Creator with profileContext and is not directly exposed in PTC'
   })
 })

@@ -46,6 +46,7 @@ it('uses the same actual catalog names and descriptions in official settings and
       createElement(AgentPresetSection, {
         ...actions,
         t,
+        useMediaQuery: () => false,
         useDeveloperTools: (select: (value: boolean) => unknown) => select(developerTools),
         useAgentPresetSection: (select: (value: unknown) => unknown) => select({ status: 'ready', error: null, saving: false, rows: catalog, view: null })
       } as never)
@@ -64,6 +65,7 @@ it('uses the same actual catalog names and descriptions in official settings and
         select: async () => undefined,
         dismissRefusal: () => {},
         introduced: () => {},
+        useMediaQuery: () => false,
         useDeveloperTools: (select: (value: boolean) => unknown) => select(true),
         useSessionRetainInfo: (select: (value: undefined) => unknown) => select(undefined),
         useAgentPresetSeat: (select: (value: unknown) => unknown) => select({ options: catalog, current: row.id, error: null, busy: false, introduce: false })
@@ -80,9 +82,9 @@ it('uses the same actual catalog names and descriptions in official settings and
   }
   const codingOff = await settings(false)
   const { version } = JSON.parse(await readFile(join(core, 'package.json'), 'utf8'))
-  expect(['0.2.0-rc.2', '0.2.1-alpha.1']).toContain(version)
+  expect(version).toBe('0.4.0-rc.1')
   const developerToolsOffVisibility = Object.fromEntries(['minimal', 'ptc', 'cordis'].map(id => [id, codingOff.includes(`data-agent-preset-id="${id}"`)]))
-  for (const id of ['minimal', 'ptc']) expect(developerToolsOffVisibility[id]).toBe(version === '0.2.0-rc.2')
+  for (const id of ['minimal', 'ptc']) expect(developerToolsOffVisibility[id]).toBe(false)
   expect(developerToolsOffVisibility.cordis).toBe(true)
   if (process.env.PRESET_EVIDENCE_DIR)
     await writeFile(

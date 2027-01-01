@@ -1,9 +1,16 @@
 import { expect, it } from 'vitest'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { UserAgents } from '../src/runtime/user-agents.js'
 import { mountUserAgentRoutes } from '../src/runtime/user-agent-routes.js'
 import { USER_AGENT_ROUTES } from '../src/contracts/user-agents.js'
 import { completion, official, presetHarness, record, turn } from './core-preset-harness.js'
+
+async function resume(ctx: Awaited<ReturnType<typeof presetHarness>>['ctx'], sessionId: Parameters<typeof ctx.sessionController.resolveAgent>[0]) {
+  const result = await ctx.sessionController.resolveAgent(sessionId)
+  if ('error' in result) throw result.error
+  return { sessionId: result.agent.id, agentPreset: ctx.agentPresets.composedPreset(result.agent.ctx) }
+}
 
 it('withdraws a personal Agent, retains live history and restores a deleted configuration explicitly after cold boot', async () => {
   const { ctx, home, start } = await presetHarness()
@@ -55,9 +62,12 @@ it('withdraws a personal Agent, retains live history and restores a deleted conf
   mountUserAgentRoutes(cold, restored)
   expect(await restored.list()).toContainEqual(expect.objectContaining({ id: saved.id, preset: saved.preset, publication: 'deleted', prompt: 'RETAIN_ORIGINAL_PERSONA' }))
   expect(cold.agentPresets.defaultId).toBe(saved.preset)
-  await expect(cold.sessionController.create({ cwd: home, sessionId: created.sessionId })).rejects.toThrow(saved.preset)
-  await expect(cold.sessionController.create({ cwd: home, sessionId: blank.sessionId })).rejects.toThrow(saved.preset)
-  await expect(cold.sessionController.create({ cwd: home, sessionId: blank.sessionId, agentPreset: 'standard' })).rejects.toThrow(saved.preset)
+  await expect(resume(cold, created.sessionId)).rejects.toThrow(saved.preset)
+  await expect(resume(cold, blank.sessionId)).rejects.toThrow(saved.preset)
+  await cold.settings.update('agent-preset-registry', { selectedDefault: 'standard' })
+  expect(cold.agentPresets.defaultId).toBe('standard')
+  await expect(resume(cold, blank.sessionId)).rejects.toThrow(saved.preset)
+  await cold.settings.update('agent-preset-registry', { selectedDefault: saved.preset })
   const stored = await cold.sessionPersistence.open(created.sessionId, 'read')
   try {
     expect((await stored.read()).events).toEqual(history)
@@ -68,9 +78,9 @@ it('withdraws a personal Agent, retains live history and restores a deleted conf
   expect(recovered.body).toMatchObject({ id: saved.id, preset: saved.preset, publication: 'disabled', enabled: false })
   expect((await post(cold, USER_AGENT_ROUTES.select, { id: saved.id })).status).toBe(400)
   await post(cold, USER_AGENT_ROUTES.enabled, { id: saved.id, enabled: true })
-  expect(await cold.sessionController.create({ cwd: home, sessionId: created.sessionId })).toEqual(created)
+  expect(await resume(cold, created.sessionId)).toEqual(created)
   expect(cold.agentPresets.composedPreset(cold.agents.get(created.sessionId)!.ctx)).toBe(saved.preset)
-  expect(await cold.sessionController.create({ cwd: home, sessionId: blank.sessionId })).toEqual(blank)
+  expect(await resume(cold, blank.sessionId)).toEqual(blank)
   expect(cold.agentPresets.defaultId).toBe(saved.preset)
   await record('user-agent-retirement', {
     scope: 'authenticated configuration routes and fixed official Core libraries; local completion',
@@ -95,7 +105,14 @@ it('requires the missing Skill source again after explicitly restoring and enabl
   const file = join(home, 'dependency-retirement.json')
   const agents = new UserAgents(ctx, file)
   await agents.load()
-  const release = ctx.skills.register({ name: 'recover-source', description: 'Required source', source: 'bundled', content: 'TRUSTED_DEPENDENCY' })
+  const directory = join(home, 'recover-source')
+  await mkdir(directory)
+  const register = async (host: typeof ctx, content: string) => {
+    const path = join(directory, 'SKILL.md')
+    await writeFile(path, '---\nname: recover-source\ndescription: Required source\n---\n' + content)
+    return host.skills.register({ name: 'recover-source', description: 'Required source', source: 'bundled', path, resourceBase: { kind: 'directory', path: directory }, content })
+  }
+  const release = await register(ctx, 'TRUSTED_DEPENDENCY')
   const saved = await agents.save({ name: '依赖恢复', description: '', prompt: 'KEEP_PERSONA', enabled: true })
   await agents.saveSkills(saved.id, [{ kind: 'reference', name: 'recover-source', provider: 'runtime', enabled: true }])
   const created = await ctx.sessionController.create({ cwd: home, agentPreset: saved.preset })
@@ -111,10 +128,10 @@ it('requires the missing Skill source again after explicitly restoring and enabl
   const missing = await restored.setEnabled(saved.id, true)
   expect(missing).toMatchObject({ publication: 'failed', error: 'AGENT_SKILL_SOURCE_MISSING: recover-source' })
   await expect(restored.select(saved.id)).rejects.toThrow('AGENT_SKILL_SOURCE_MISSING')
-  await expect(cold.sessionController.create({ cwd: home, sessionId: created.sessionId })).rejects.toThrow(saved.preset)
-  const repaired = cold.skills.register({ name: 'recover-source', description: 'Required source', source: 'bundled', content: 'RESTORED_DEPENDENCY' })
+  await expect(resume(cold, created.sessionId)).rejects.toThrow(saved.preset)
+  const repaired = await register(cold, 'RESTORED_DEPENDENCY')
   expect((await restored.setEnabled(saved.id, true)).publication).toBe('ready')
-  expect(await cold.sessionController.create({ cwd: home, sessionId: created.sessionId })).toEqual(created)
+  expect(await resume(cold, created.sessionId)).toEqual(created)
   const agent = cold.agents.get(created.sessionId)!
   expect((await cold.skills.get('recover-source')).content).toBe('RESTORED_DEPENDENCY')
   expect((await cold.skills.get('recover-source', { scope: agent })).content).toBe('TRUSTED_DEPENDENCY')

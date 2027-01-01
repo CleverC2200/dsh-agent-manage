@@ -204,7 +204,14 @@ export async function baseInventoryHarness(input: BusinessPresetHarnessInput = {
       environment: 'test',
       auth: { token: 'fixture-identity-secret', tenantId: '0', id: 'fixture-user', name: 'Fixture', username: 'fixture' }
     })
-    if (prepareTools) await ctx.systemPrompt.assemble({ scope: agent, agent } as never)
+    if (prepareTools) {
+      const signal = new AbortController().signal
+      await ctx.waterfall('agent/pre-step', { agent, signal, turn: 1, step: 1, messages: [], modelSelection: agent.model.current()! }, async () => ({
+        kind: 'enter' as const,
+        messages: []
+      }))
+      await ctx.systemPrompt.assemble({ scope: agent, agent } as never)
+    }
   }
   const agent = await agentOn(ctx, input.sessionId ?? 'authorized-base', selection.preset, input.seed, input.cwd)
   let call = 0

@@ -39,6 +39,7 @@ it('opens a real selected Skill Session through the resource entry and preserves
     apply(ctx: Context) {
       ctx.provide('sessions', sessions)
       ctx.provide('workspaces', {
+        list: { getSnapshot: () => ({ phase: 'ready', items: [] }) },
         create: async ({ path }: { path: string }) => {
           expect(path).toBe(cwd)
           return { workspaceId: 'selected-workspace', path }

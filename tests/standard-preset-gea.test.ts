@@ -305,7 +305,20 @@ it('keeps business and standard tools after repeated evidence reads', async () =
   expect(JSON.stringify(await f.execute('gea_evidence_read', { evidenceId: 'missing-evidence' }))).not.toContain('GEA_EVIDENCE_BUDGET')
   expect((await f.execute('todo_write', { todos: [] })).isError).toBe(false)
   const assembled = await f.ctx.systemPrompt.assemble({ scope: f.agent, agent: f.agent } as never)
-  expect(assembled.tools.map(row => row.name)).toEqual(expect.arrayContaining(['read', 'write', 'edit', 'bash', 'subagent', 'workflow', 'todo_write']))
+  expect(assembled.tools.map(row => row.name)).toEqual(
+    expect.arrayContaining([
+      'read',
+      'write',
+      'edit',
+      process.platform === 'win32' ? 'pwsh' : 'bash',
+      'subagent',
+      'subagent_fork',
+      'list_agents',
+      'send_message',
+      'wait_agent',
+      'todo_write'
+    ])
+  )
   expect(assembled.tools.map(row => row.name)).toContain('gea_evidence_read')
   expect(assembled.sections.some(row => row.name.startsWith('gea:'))).toBe(false)
   await record('base-evidence-budget-general', { tools: assembled.tools.map(row => row.name), budget: assembled.sections.find(row => row.name === 'gea:budget') })

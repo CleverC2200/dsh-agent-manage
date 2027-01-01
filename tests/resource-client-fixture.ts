@@ -56,6 +56,7 @@ export async function resourceClientFixture<Receipt extends ResourceHostReceipt 
     apply(ctx: Context) {
       ctx.provide('sessions', sessions)
       ctx.provide('workspaces', {
+        list: { getSnapshot: () => ({ phase: 'ready', items: [] }) },
         create: async ({ path }: { path: string }) => {
           expect(path).toBe(cwd)
           return { workspaceId: options.workspaceId, path }

@@ -21,7 +21,7 @@ it('materializes the selected inventory preset in its requested workspace and qu
   await turn(f.ctx, f.agent, 'Continue the inventory task selected from the business resource entry.')
   const tools = requests.at(-1)?.tools?.map(row => row.name) ?? []
   expect(tools).toContain('subagent')
-  expect(tools).toContain('workflow')
+  expect(tools).toEqual(expect.arrayContaining(['subagent_fork', 'list_agents', 'send_message', 'wait_agent']))
   expect(tools).not.toContain('gea_sales_plan_read')
   expect(JSON.stringify(await f.query())).toContain('42')
   const denied = await f.execute('mcp__gea-gateway__query_business_data', { consumerCode: role.forbiddenConsumer })

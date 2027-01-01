@@ -270,7 +270,7 @@ export async function completion(
     async *stream(options: (typeof requests)[number]) {
       requests.push(options)
       await pause
-      const summary = options.messages.at(-1)?.content.some(block => block.text?.includes('acting as a compaction engine'))
+      const summary = options.messages.at(-1)?.content.some(block => block.text?.includes('CONTEXT CHECKPOINT COMPACTION'))
       if (!summary && this.nextTool < steps.length) {
         await scenario?.beforeToolStep?.(this.nextTool)
         const tool = steps[this.nextTool++]

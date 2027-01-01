@@ -29,12 +29,21 @@ it('projects and persists live Manage configuration through official SettingsFor
   let ctx = fixture.ctx
   await completion(ctx)
   const serve = async () => {
+    await ctx.plugin(await official('@deepseek-ai/dsh-host-authentication-token'), {}).await()
     const server = await official('@deepseek-ai/dsh-host-webserver')
     await ctx.plugin(server.default ?? server, { host: '127.0.0.1', port: 0 }).await()
   }
   await serve()
   const backend = async () => {
-    const response = await fetch(`http://127.0.0.1:${ctx.webServer.port}/api/agent-plugins/mcp-backend`)
+    const origin = 'http://127.0.0.1:' + ctx.webServer.port
+    const entries: { open?: boolean; url: string }[] = []
+    ctx.emit(ctx.webServer, 'webserver/entry-url', origin + '/', entries)
+    const login = await fetch(entries.find(entry => entry.open)!.url, { redirect: 'manual' })
+    const cookie = login.headers
+      .getSetCookie()
+      .map(value => value.split(';')[0])
+      .join('; ')
+    const response = await fetch(origin + '/api/agent-plugins/mcp-backend', { headers: { cookie, origin } })
     expect(response.status).toBe(200)
     return response.json()
   }
