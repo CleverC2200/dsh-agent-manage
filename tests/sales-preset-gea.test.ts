@@ -31,15 +31,15 @@ it.each(salesRoles)('$name keeps its catalog identity and complete standard capa
   expect(f.ctx.agentPresets.serviceFor(f.agent, 'toolResultPruner')).toBeDefined()
   expect(JSON.stringify(final.messages)).toContain(role.persona)
   const businessPrompt = await f.ctx.systemPrompt.assemble({ scope: f.agent, agent: f.agent } as never)
-  expect(businessPrompt.contexts).toEqual([])
+  expect(businessPrompt.contexts.map(section => section.name)).toEqual(['subagent:identity'])
   expect(businessPrompt.sections).toHaveLength(1)
   expect(businessPrompt.sections[0].text.startsWith(MINIMAL_SYSTEM_PROMPT + '\n\n')).toBe(true)
-  expect(
-    f.agent.session
-      .snapshotEvents()
-      .filter(event => event.type === 'user/message')
-      .some(event => event.data.source.kind === 'runtime-context' || event.data.source.kind === 'agent-instructions')
-  ).toBe(false)
+  const sources = f.agent.session
+    .snapshotEvents()
+    .filter(event => event.type === 'user/message')
+    .map(event => event.data.source)
+  expect(sources.some(source => source.kind === 'agent-instructions')).toBe(false)
+  expect(sources.filter(source => source.kind === 'runtime-context').flatMap(source => source.sections.map(section => section.name))).toEqual(['subagent:identity'])
   if (role.skill) for (const skill of f.selection.profile!.skills) expect(await f.ctx.skills.get(skill, { scope: f.agent, cwd: f.home })).toMatchObject({ name: skill })
   expect((await f.execute('todo_write', { todos: [{ content: '核对销售范围', status: 'in_progress' }] })).isError).toBe(false)
   const file = f.home + '/sales.txt'
