@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config'
 import { presetLanes, presetHostHelpers } from './scripts/preset-test-lanes.mjs'
-import { officialHostAliases } from './tests/official-core-input.js'
+import { officialHostAliases, officialModulePath } from './tests/official-core-input.js'
 
 export const hostConfig = defineConfig({
   resolve: { alias: officialHostAliases(), dedupe: ['react', 'react-dom'] },
@@ -41,7 +41,16 @@ export function unitConfig(exclude: string[] = []) {
       fileParallelism: false,
       projects: [
         { resolve: hostConfig.resolve, test: { ...shared, name: 'host', exclude: [...excluded, ...clientUnitTests] } },
-        { resolve: hostConfig.resolve, test: { ...shared, name: 'client-unit', include: clientUnitTests, exclude: excluded, environment: 'jsdom' } }
+        {
+          resolve: {
+            ...hostConfig.resolve,
+            alias: [
+              { find: /^@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?$/, replacement: officialModulePath('@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts') },
+              ...officialHostAliases()
+            ]
+          },
+          test: { ...shared, name: 'client-unit', include: clientUnitTests, exclude: excluded, environment: 'jsdom' }
+        }
       ]
     }
   })

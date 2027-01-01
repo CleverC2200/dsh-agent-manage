@@ -464,6 +464,7 @@ export class UserAgents {
           {
             id: 'user-agent-skills',
             name: 'dsh-agent-manage/user-agent-skills',
+            isolate: { userAgentSourceConnections: true },
             config: { skills, sourceMcpConnections: agent.source?.mcpReferences?.filter(row => !row.removed).map(row => row.connectionId) ?? [] }
           },
           ...(agent.cube?.enabled && grant

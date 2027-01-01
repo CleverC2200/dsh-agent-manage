@@ -5,8 +5,15 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SkillCandidate, SkillDefinition, SkillLookupOptions, SkillSummary } from '@deepseek-ai/dsh-skill'
 import type { UserAgentSkill } from '../contracts/user-agents.js'
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    userAgentSourceConnections: readonly string[]
+  }
+}
+
 export const inject = ['skills']
-export function apply(ctx: Context, config: { skills: UserAgentSkill[]; inheritSkills?: boolean; inheritGenui?: boolean }): void {
+export function apply(ctx: Context, config: { skills: UserAgentSkill[]; inheritSkills?: boolean; inheritGenui?: boolean; sourceMcpConnections?: readonly string[] }): void {
+  if (config.sourceMcpConnections) ctx.provide('userAgentSourceConnections', Object.freeze([...config.sourceMcpConnections]))
   const provider = 'user-agent-skills'
   const selected = new Map(config.skills.map(skill => [skill.name, skill]))
   const canInherit = (source: SkillSummary) =>

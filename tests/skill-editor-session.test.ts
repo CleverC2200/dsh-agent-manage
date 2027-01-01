@@ -49,7 +49,8 @@ it(
           method: 'POST',
           headers: { origin: 'http://localhost', 'content-type': 'application/json' },
           body: JSON.stringify({ ...target, revision: opened.revision, cwd: home, source: { kind: 'skill-directory-editor' } })
-        })
+        }),
+        ctx.connection.createPeer({ principal: { kind: 'owner' } })
       )
       expect(denied.status).toBe(400)
       const response = await ctx.connection.createSharedFetchHandler('/api').fetch(
@@ -57,7 +58,8 @@ it(
           method: 'POST',
           headers: { origin: 'http://localhost', 'content-type': 'application/json' },
           body: JSON.stringify({ ...target, revision: opened.revision })
-        })
+        }),
+        ctx.connection.createPeer({ principal: { kind: 'owner' } })
       )
       const result = await response.json()
       expect(response.status, JSON.stringify(result)).toBe(200)
@@ -90,7 +92,7 @@ it(
       expect(await readFile(join(loaded!.resourceBase!.path!, 'references/data.txt'), 'utf8')).toBe('AGENT_REFERENCE')
       expect((await ctx.skills.get('editor-skill', { scope: old, cwd: home }))?.content).toBe('BEFORE_BODY')
       expect(ctx.sandboxPolicy.resolve({ session: old.session })).toEqual(originalPolicy)
-      expect(ctx.tools.schemas(old).map(tool => tool.name)).not.toContain('skill_directory_apply')
+      expect(ctx.tools.getAll(old).map(tool => tool.name)).not.toContain('skill_directory_apply')
       expect(await readFile(join(source, 'references/data.txt'), 'utf8')).toBe('BEFORE_REFERENCE')
       steps.push(
         { name: 'read', arguments: { file_path: join(opened.cwd, 'SKILL.md') } },
@@ -128,7 +130,7 @@ it(
       expect(resumed.agent.session.header.cwd).toBe(opened.cwd)
       expect((await restarted.workspaceRegistry.resolveByPath(opened.cwd))?.sessionIds).toContain(editor.id)
       expect(resumed.agent.session.snapshotEvents().length).toBeGreaterThanOrEqual(previousEvents)
-      expect(restarted.tools.schemas(resumed.agent).map(tool => tool.name)).toContain('skill_directory_apply')
+      expect(restarted.tools.getAll(resumed.agent).map(tool => tool.name)).toContain('skill_directory_apply')
       expect(restarted.sandboxPolicy.resolve({ session: resumed.agent.session })).toMatchObject({ mode: 'workspace-write', workspaceRoot: opened.cwd })
       await completion(restarted, 262144, false, undefined, {
         tools: [
@@ -166,7 +168,8 @@ it(
           method: 'POST',
           headers: { origin: 'http://localhost', 'content-type': 'application/json' },
           body: JSON.stringify({ ...target, revision: view.revision })
-        })
+        }),
+        ctx.connection.createPeer({ principal: { kind: 'owner' } })
       )
       const result = await response.json()
       expect(response.status, JSON.stringify(result)).toBe(200)
@@ -239,7 +242,8 @@ it(
             method: 'POST',
             headers: { origin: 'http://localhost', 'content-type': 'application/json' },
             body: JSON.stringify({ ...target, revision: opened.revision })
-          })
+          }),
+          ctx.connection.createPeer({ principal: { kind: 'owner' } })
         )
         const result = await response.json()
         expect(response.status, JSON.stringify(result)).toBe(200)

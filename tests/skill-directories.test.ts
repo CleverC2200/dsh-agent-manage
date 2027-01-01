@@ -189,7 +189,8 @@ if (!isolatedHome) {
           method: 'POST',
           headers: { origin: 'http://localhost', 'content-type': 'application/json' },
           body: JSON.stringify(input)
-        })
+        }),
+        ctx.connection.createPeer({ principal: { kind: 'owner' } })
       )
       expect(response.status).toBe(200)
       return response.json()

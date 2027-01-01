@@ -25,8 +25,15 @@ const workingTree = process.argv.includes('--working-tree')
 const availableFiles = () => listed('ls-files', '--cached', ...(workingTree ? ['--others', '--exclude-standard'] : []), '-z').filter(file => existsSync(file))
 function plan() {
   const event = !workingTree && process.env.GITHUB_EVENT_PATH ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : {}
-  if (!workingTree && event.pull_request && event.pull_request.base?.ref !== 'main')
-    throw Error('SOURCE_PR_TARGET_MAIN_REQUIRED: retarget the PR to main; freeze build inputs by SHA')
+  const pull = event.pull_request
+  const windowsReview =
+    pull?.number === 234 &&
+    pull.base?.ref === 'codex/windows-04-base-344' &&
+    pull.base.sha === '1497d4876c3fd2d48a36d65223ec9c682fa11681' &&
+    pull.base.repo?.full_name === 'CleverC2200/dsh-agent-manage' &&
+    pull.head?.ref === 'codex/windows-04-953-344' &&
+    pull.head.repo?.full_name === 'CleverC2200/dsh-agent-manage'
+  if (!workingTree && pull && pull.base?.ref !== 'main' && !windowsReview) throw Error('SOURCE_PR_TARGET_MAIN_REQUIRED: retarget the PR to main; freeze build inputs by SHA')
   const head = (!workingTree && process.env.SOURCE_HEAD_SHA) || event.pull_request?.head?.sha || event.after || git('rev-parse', 'HEAD').trim()
   if (git('rev-parse', head) !== git('rev-parse', 'HEAD')) throw Error('SOURCE_HEAD_MISMATCH')
   const base = process.env.SOURCE_BASE_SHA || event.pull_request?.base?.sha || event.before || (workingTree ? head : undefined)

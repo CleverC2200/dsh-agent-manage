@@ -29,12 +29,21 @@ it('projects and persists live Manage configuration through official SettingsFor
   let ctx = fixture.ctx
   await completion(ctx)
   const serve = async () => {
+    await ctx.plugin(await official('@deepseek-ai/dsh-host-authentication-token'), {}).await()
     const server = await official('@deepseek-ai/dsh-host-webserver')
     await ctx.plugin(server.default ?? server, { host: '127.0.0.1', port: 0 }).await()
   }
   await serve()
   const backend = async () => {
-    const response = await fetch(`http://127.0.0.1:${ctx.webServer.port}/api/agent-plugins/mcp-backend`)
+    const origin = 'http://127.0.0.1:' + ctx.webServer.port
+    const entries: { open?: boolean; url: string }[] = []
+    ctx.emit(ctx.webServer, 'webserver/entry-url', origin + '/', entries)
+    const login = await fetch(entries.find(entry => entry.open)!.url, { redirect: 'manual' })
+    const cookie = login.headers
+      .getSetCookie()
+      .map(value => value.split(';')[0])
+      .join('; ')
+    const response = await fetch(origin + '/api/agent-plugins/mcp-backend', { headers: { cookie, origin } })
     expect(response.status).toBe(200)
     return response.json()
   }
@@ -47,7 +56,7 @@ it('projects and persists live Manage configuration through official SettingsFor
   expect(descriptor()).toMatchObject({ ns: namespace, value: defaults, applies: 'live' })
   expect(ctx.settings.describe().some(row => row.ns === 'dsh-agent-plugins-market')).toBe(false)
   const initial = await agentOn(ctx, 'settings-standard', 'standard', undefined, isolatedHome)
-  const tools = () => ctx.tools.schemas(initial).map(row => row.name)
+  const tools = () => ctx.tools.getAll(initial).map(row => row.name)
   expect(tools()).toContain('report_market_issue')
   expect(tools()).not.toContain('agent_plugins')
   expect(await backend()).toMatchObject({ backend: 'builtin', downloadRegion: { setting: 'auto' } })
@@ -74,13 +83,13 @@ it('projects and persists live Manage configuration through official SettingsFor
   expect(ordinaryConfig()).toMatchObject(originalConfig)
   expect(await backend()).toMatchObject({ backend: 'host', downloadRegion: { setting: 'china' } })
   const restarted = await agentOn(ctx, 'settings-restart', 'standard', undefined, isolatedHome)
-  expect(ctx.tools.schemas(restarted).map(row => row.name)).not.toContain('report_market_issue')
+  expect(ctx.tools.getAll(restarted).map(row => row.name)).not.toContain('report_market_issue')
   await ctx.settings.replace(namespace, {})
   expect(descriptor()?.value).toEqual(defaults)
   expect(ordinaryConfig()).toMatchObject(originalConfig)
-  expect(ctx.tools.schemas(restarted).map(row => row.name)).toContain('report_market_issue')
+  expect(ctx.tools.getAll(restarted).map(row => row.name)).toContain('report_market_issue')
   await ctx.settings.mutate(namespace, [{ op: 'set', path: ['feedbackEnabled'], value: false }])
-  expect(ctx.tools.schemas(restarted).map(row => row.name)).not.toContain('report_market_issue')
+  expect(ctx.tools.getAll(restarted).map(row => row.name)).not.toContain('report_market_issue')
   expect(fixture.startupMessages.filter(message => message.type === 'error')).toEqual([])
   await writeFile(
     join(isolatedHome, 'settings.json'),

@@ -266,8 +266,13 @@ it('publishes both original schemas in the first real Core assembly while discov
   const { default: SystemPrompt } = await official('@deepseek-ai/dsh-system-prompt')
   const { default: Tools } = await official('@deepseek-ai/dsh-tools')
   const ctx = new Context()
+  const { MemorySessionDataService } = await official('@deepseek-ai/dsh-agent-loop-testkit')
+  const { default: Projections } = await official('@deepseek-ai/dsh-session-projection')
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(Projections)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(Tools)
+  await ctx.plugin(await official('@deepseek-ai/dsh-tool-registry-native'))
   const identity = new AbortController()
   let finish!: (tools: Awaited<ReturnType<GeaMcpService['listTools']>>) => void
   let started!: () => void
@@ -295,7 +300,8 @@ it('publishes both original schemas in the first real Core assembly while discov
     await ctx.plugin({ apply: mountGeaMcp })
     await discoveryStarted
     const agent = { id: 'business-session' }
-    const assembly = ctx.systemPrompt.assemble({ agent, scope: agent, signal: new AbortController().signal })
+    const signal = new AbortController().signal
+    const assembly = ctx.serial('agent/created', { agent, source: 'startup', signal }).then(() => ctx.systemPrompt.assemble({ agent, scope: agent, signal }))
     finish([
       { name: 'inspect_cube_model', description: 'inspect', inputSchema: { type: 'object' } },
       { name: 'query_business_data', description: 'query', inputSchema: { type: 'object', properties: { queries: { type: 'array' } }, required: ['queries'] } }
@@ -413,13 +419,13 @@ it('keeps a real Core Session running after discovery failure and recovers its t
   await turn(f.ctx, agent, 'Discover the tools again for this same Session.')
   expect(requests.at(-1)?.tools?.map(tool => tool.name)).toContain('mcp__gea-gateway__query_business_data')
   expect(listTools).toHaveBeenCalledTimes(failedAttempts + 1)
-  const executed = await f.ctx.tools.execute({
-    callId: 'recovered-query' as never,
-    name: 'mcp__gea-gateway__query_business_data',
-    arguments: {},
-    agent,
-    signal: new AbortController().signal
-  })
+  const executed = await f.ctx.tools
+    .execute({
+      calls: [{ type: 'tool-call', id: 'recovered-query' as never, name: 'mcp__gea-gateway__query_business_data', arguments: JSON.stringify({}) }],
+      agent: agent,
+      signal: new AbortController().signal
+    })
+    .then(batch => batch.results[0].result)
   expect(executed.isError).toBe(false)
   expect(executed.value).toBe('{"status":"completed"}')
 

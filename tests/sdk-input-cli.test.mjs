@@ -249,7 +249,7 @@ test('SDK artifact reuse installs cold dependencies with the preparation budget 
       process.execPath,
       [
         '--import',
-        hook,
+        pathToFileURL(hook).href,
         'scripts/prepare-official-sdk.mjs',
         '--prepare',
         '--reuse-prepared',

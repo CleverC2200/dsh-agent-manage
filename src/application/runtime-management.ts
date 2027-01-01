@@ -1,4 +1,4 @@
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { Suite } from '../model/types.js'
 import { qualifiedSuiteId } from '../catalog/paths.js'
 import { RuntimeReconciler } from '../runtime/reconciler.js'
@@ -138,7 +138,7 @@ export class RuntimeManagement {
   }
 
   cancelMcpAuthorization(serverName: string): void {
-    if (this.host) cancelAuthorization(this.host.ctx.root, serverName)
+    if (this.host) cancelAuthorization(this.host.ctx[Context.root], serverName)
   }
 
   mcpReauthorizeAvailable(): boolean {
@@ -165,7 +165,7 @@ export class RuntimeManagement {
       }
     const oauthBackend = (await this.mcpBackend()) === 'builtin' && this.mcpReauthorizeAvailable()
     for (const entry of payload.entries) {
-      if (this.host) entry.connectionState = connectionState(this.host.ctx.root, entry.name)
+      if (this.host) entry.connectionState = connectionState(this.host.ctx[Context.root], entry.name)
       if (entry.connectionState === 'connected' && !['disabled', 'foreign', 'orphaned'].includes(entry.state)) entry.state = 'connected'
       if (entry.kind === 'plugin' && entry.suiteId && entry.serverKey) {
         const stored = storedOverrides.get(entry.suiteId)?.[entry.serverKey]

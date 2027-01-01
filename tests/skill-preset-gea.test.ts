@@ -24,7 +24,7 @@ it('keeps selected Skill and general tools after GEA hooks without granting a bu
   const selected = await resources.select('skill:selected-skill', new AbortController().signal, home)
   const agent = await agentOn(ctx, 'skill-gea-session', selected.preset)
   const standard = await agentOn(ctx, 'skill-gea-reference', 'standard')
-  const standardTools = ctx.tools.schemas(standard).map(row => row.name)
+  const standardTools = ctx.tools.getAll(standard).map(row => row.name)
   const release = mountBusinessPrompts(ctx, { config: { runtimeDir: home }, watchIdentity: () => () => {} } as never, createCapabilityRegistry([]))
   onTestFinished(release)
   await turn(ctx, agent, 'Organize the selected Skill task using official tools.')
@@ -34,15 +34,21 @@ it('keeps selected Skill and general tools after GEA hooks without granting a bu
   expect(finalTools).not.toContain('gea_evidence_read')
   expect(finalTools).not.toContain('gea_capabilities')
   expect(agent.session.snapshotEvents().map(row => row.type)).toContain('todo/write')
-  const skill = await ctx.tools.execute({ callId: 'selected-skill-call' as never, name: 'skill', arguments: { name: selected.skill }, agent, signal: new AbortController().signal })
+  const skill = await ctx.tools
+    .execute({
+      calls: [{ type: 'tool-call', id: 'selected-skill-call' as never, name: 'skill', arguments: JSON.stringify({ name: selected.skill }) }],
+      agent: agent,
+      signal: new AbortController().signal
+    })
+    .then(batch => batch.results[0].result)
   expect(JSON.stringify(skill)).toContain('Keep the selected task scope.')
-  const denied = await ctx.tools.execute({
-    callId: 'skill-gea-denied' as never,
-    name: 'gea_evidence_read',
-    arguments: { artifact: 'no-grant' },
-    agent,
-    signal: new AbortController().signal
-  })
+  const denied = await ctx.tools
+    .execute({
+      calls: [{ type: 'tool-call', id: 'skill-gea-denied' as never, name: 'gea_evidence_read', arguments: JSON.stringify({ artifact: 'no-grant' }) }],
+      agent: agent,
+      signal: new AbortController().signal
+    })
+    .then(batch => batch.results[0].result)
   expect(JSON.stringify(denied)).toContain('GEA_BUSINESS_PROFILE_REQUIRED')
   await record('skill-gea-hooks', { inputs: { gea: process.env.DSH_GEA_CHECKOUT, workbench: process.env.DSH_WORKBENCH_CHECKOUT }, finalTools, skill, denied })
 })

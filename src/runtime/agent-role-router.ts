@@ -1,3 +1,7 @@
+import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+import { z } from 'zod'
+import { randomUUID } from 'node:crypto'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { readFile } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -116,26 +120,49 @@ export async function resolveAgentModel(policy: AgentRolePolicy, catalog: ModelC
   return { provider: matches[0], model: policy.model }
 }
 
+const roleRecord = 'plugin:dsh-agent-manage/agent-role'
+const roleComposition = z.object({
+  childId: z.string(),
+  persona: z.string(),
+  toolFilter: z.object({ allow: z.array(z.string()).optional(), deny: z.array(z.string()).optional() }).optional()
+})
+type RoleComposition = z.infer<typeof roleComposition>
+
+declare module '@deepseek-ai/dsh-session/types' {
+  interface PluginRecordMap {
+    [roleRecord]: RoleComposition
+  }
+}
+
+function applyRole(agent: Agent, role: RoleComposition) {
+  const { systemPrompt, tools } = agent.ctx
+  systemPrompt.section({
+    name: 'deployment:persona-prefix',
+    order: systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'),
+    text: role.persona
+  })
+  if (role.toolFilter) tools.restrict(role.toolFilter)
+}
+
 export interface AgentRoleRequest {
+  provider: 'spawn'
+  childId: string
+  delivery: 'caller'
   label: string
   prompt: { type: 'text'; text: string }[]
   parent: unknown
   signal: AbortSignal
   maxDepth: number
   agentOptions: { provider?: string; model?: string; reasoningEffort?: string }
-  persona: string
-  toolFilter?: { allow?: string[]; deny?: string[] }
 }
 
 export interface AgentRoleHost {
+  on: Context['on']
   tools: { register(definition: unknown): () => void }
   llm: ModelCatalog
   subagents: {
-    start(
-      provider: string,
-      request: AgentRoleRequest
-    ): Promise<{
-      id: string
+    startActivation(request: AgentRoleRequest): Promise<{
+      childId: string
       result: Promise<{ stopReason: string; output: JsonValue[] }>
 
       dispose(): void | Promise<void>
@@ -214,29 +241,51 @@ export async function executeAgentRole(
   const reasoningEffort = agentOptions.reasoningEffort ?? (routeChanged ? undefined : parentOptions.reasoningEffort)
   await host.llm.resolveCallConfig({ provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) }, signal)
   signal.throwIfAborted()
-  const run = await host.subagents.start('spawn', {
-    label: name,
-    prompt: [{ type: 'text', text: prompt }],
-    parent,
-    signal,
-    maxDepth: 3,
-    agentOptions,
-    persona: policy.content,
-    ...(policy.tools === undefined && policy.disallowedTools === undefined
-      ? {}
-      : {
-          toolFilter: {
-            ...(policy.tools === undefined ? {} : { allow: policy.tools }),
-            ...(policy.disallowedTools === undefined ? {} : { deny: policy.disallowedTools })
-          }
-        })
-  })
+  const childId = randomUUID()
+  const role: RoleComposition = { childId, persona: policy.content }
+  if (policy.tools !== undefined || policy.disallowedTools !== undefined) {
+    role.toolFilter = {
+      ...(policy.tools === undefined ? {} : { allow: policy.tools }),
+      ...(policy.disallowedTools === undefined ? {} : { deny: policy.disallowedTools })
+    }
+  }
+  const detach = host.on(
+    'agent/created',
+    ({ agent }): undefined => {
+      if (agent.id !== childId) return
+      appendPluginRecord(agent.session, roleRecord, role)
+      applyRole(agent, role)
+    },
+    { global: true, prepend: true }
+  )
+  const run = await host.subagents
+    .startActivation({
+      provider: 'spawn',
+      childId,
+      delivery: 'caller',
+      label: name,
+      prompt: [{ type: 'text', text: prompt }],
+      parent,
+      signal,
+      maxDepth: 3,
+      agentOptions
+    })
+    .finally(detach)
+  let stopping: Promise<void> | undefined
+  const stop = () => {
+    stopping ??= Promise.resolve(run.dispose())
+  }
+  signal.addEventListener('abort', stop, { once: true })
   try {
+    signal.throwIfAborted()
     const result = await run.result
+    signal.throwIfAborted()
     if (result.stopReason !== 'completed') throw new Error(`agent role "${name}" stopped: ${result.stopReason}; partial output: ${JSON.stringify(result.output)}`)
-    return { runId: run.id, output: result.output }
+    return { runId: run.childId, output: result.output }
   } finally {
-    await run.dispose()
+    signal.removeEventListener('abort', stop)
+    stop()
+    await stopping
   }
 }
 
@@ -265,7 +314,21 @@ export function mountAgentRoleTool(ctx: Context, listRoles: (parent?: unknown) =
     disposeTool()
     throw error
   }
+  const stopRestore = ctx.on(
+    'agent/created',
+    async ({ agent, source }) => {
+      if (source !== 'resume' || agent.session.header.origin !== 'subagent') return
+      for (const event of await agent.session.readEvents()) {
+        const saved = pluginRecordOf(event)
+        if (saved?.type !== roleRecord) continue
+        const role = roleComposition.parse(saved.data)
+        if (role.childId === agent.id) applyRole(agent, role)
+      }
+    },
+    { global: true, prepend: true }
+  )
   return () => {
+    stopRestore()
     disposeCatalog()
     disposeTool()
   }

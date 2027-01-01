@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import process from 'node:process'
 import console from 'node:console'
-import { readFileSync, appendFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, readFileSync, appendFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -151,6 +151,11 @@ try {
       }
     }
     run('corepack', ['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline'])
+    if (manifest.core === '8f9cd993bccded99b4b01fe517f3823dfc61a1f5' && process.platform === 'linux') {
+      run('git', ['diff', '--summary'], core)
+      chmodSync(resolve(core, 'vendor/cordis/bin.js'), 0o644)
+      run('git', ['status', '--porcelain'], core)
+    }
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'dependencies-prepared=true\n')
     if (phase === 'quality') {
       const checks = await runQualityChecks([{ name: 'check:static', execute: () => run('corepack', ['pnpm', 'run', 'check:static:ci']) }])

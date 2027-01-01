@@ -31,15 +31,15 @@ it.each(salesRoles)('$name keeps its catalog identity and complete standard capa
   expect(f.ctx.agentPresets.serviceFor(f.agent, 'toolResultPruner')).toBeDefined()
   expect(JSON.stringify(final.messages)).toContain(role.persona)
   const businessPrompt = await f.ctx.systemPrompt.assemble({ scope: f.agent, agent: f.agent } as never)
-  expect(businessPrompt.contexts).toEqual([])
+  expect(businessPrompt.contexts.map(section => section.name)).toEqual(['subagent:identity'])
   expect(businessPrompt.sections).toHaveLength(1)
   expect(businessPrompt.sections[0].text.startsWith(MINIMAL_SYSTEM_PROMPT + '\n\n')).toBe(true)
-  expect(
-    f.agent.session
-      .snapshotEvents()
-      .filter(event => event.type === 'user/message')
-      .some(event => event.data.source.kind === 'runtime-context' || event.data.source.kind === 'agent-instructions')
-  ).toBe(false)
+  const sources = f.agent.session
+    .snapshotEvents()
+    .filter(event => event.type === 'user/message')
+    .map(event => event.data.source)
+  expect(sources.some(source => source.kind === 'agent-instructions')).toBe(false)
+  expect(sources.filter(source => source.kind === 'runtime-context').flatMap(source => source.sections.map(section => section.name))).toEqual(['subagent:identity'])
   if (role.skill) for (const skill of f.selection.profile!.skills) expect(await f.ctx.skills.get(skill, { scope: f.agent, cwd: f.home })).toMatchObject({ name: skill })
   expect((await f.execute('todo_write', { todos: [{ content: '核对销售范围', status: 'in_progress' }] })).isError).toBe(false)
   const file = f.home + '/sales.txt'
@@ -78,7 +78,7 @@ it.each(salesRoles)('$name executes authorized queries and rejects undeclared Co
   await completion(f.ctx)
   const missingIdentity = await f.query()
   expect(JSON.stringify(missingIdentity)).toContain('GEA MCP requires an enabled business Agent and current GEA identity')
-  expect(f.ctx.tools.schemas(f.agent).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.getAll(f.agent).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
   expect(f.network).toEqual([])
   await f.login()
   const wrongConsumer = await f.execute('mcp__gea-gateway__query_business_data', { consumerCode: 'dealer-inventory-replenishment' })
@@ -133,7 +133,7 @@ it.each(salesRoles)('$name keeps disabled resources unavailable and leaves the o
   const withdrawn = await f.query()
   expect(withdrawn.isError).toBe(true)
   expect(JSON.stringify(withdrawn)).toContain('GEA MCP requires an enabled business Agent and current GEA identity')
-  expect(f.ctx.tools.schemas(f.agent).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.getAll(f.agent).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
   expect(f.network.filter(row => row.body.method === 'tools/call')).toHaveLength(1)
   await record(role.id + '-resource-owner', {
     disabledSelection: 'rejected',
@@ -189,8 +189,9 @@ it.each(salesRoles)('$name gives actual child Sessions the same business preset 
     { global: true }
   )
   try {
-    const result = await f.execute('subagent', { description: '核对原销售范围', prompt: 'Continue with the original Consumer scope and evidence.', run_in_background: false })
+    const result = await f.execute('subagent', { description: '核对原销售范围', prompt: 'Continue with the original Consumer scope and evidence.' })
     expect(result.isError).toBe(false)
+    await f.ctx.subagents.waitForTreeWork(f.agent)
     expect(children).toEqual([expect.objectContaining({ preset: role.id })])
     expect(JSON.stringify(children)).toContain('GEA_MCP_PLATFORM_ARGUMENT_REJECTED')
     expect(JSON.stringify(children)).toContain('42')

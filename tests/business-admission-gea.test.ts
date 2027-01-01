@@ -1,49 +1,40 @@
 import { expect, it, onTestFinished } from 'vitest'
-import { resolve } from 'node:path'
-import { agentOn, completion, official, presetHarness, record, turn } from './core-preset-harness.js'
-import { BusinessResources } from '../src/runtime/business-resources.js'
-import { baseInventoryResource } from './base-inventory-harness.js'
+import { agentOn, completion, official, record, turn } from './core-preset-harness.js'
+import { baseInventoryHarness } from './base-inventory-harness.js'
 
 async function fixture() {
-  const { mountBusinessPrompts } = await import('preset-integration-gea/host/prompt-runtime')
-  const { createCapabilityRegistry } = await import('preset-integration-gea/capability/registry')
+  const { ctx, home, resources, network } = await baseInventoryHarness()
   const { defineTool } = await official('@deepseek-ai/dsh-tools')
-  const { ctx, home } = await presetHarness({ companyBundle: 'absent', selectedDefault: 'minimal' })
-  const resources = new BusinessResources(ctx, resolve(home, 'selected-resources.json'))
-  ctx.provide('agentResources', resources)
-  onTestFinished(() => resources.dispose())
-  await resources.register([await baseInventoryResource()])
+  const name = 'mcp__cube_new_test__query_business_data'
   const calls: string[] = []
-  for (const name of ['gea_page', 'gea_visible_workbench_context', 'mcp__gea-gateway__query_business_data', 'mcp__cube_new_test__query_business_data'])
-    onTestFinished(
-      ctx.tools.register(
-        defineTool({
-          name,
-          description: name,
-          parameters: {},
-          output: { schema: { type: 'string' }, render: (_args: unknown, value: string) => [{ type: 'text', text: value }] },
-          isConcurrencySafe: () => true,
-          execute: async () => {
-            calls.push(name)
-            return '{}'
-          }
-        })
-      )
+  onTestFinished(
+    ctx.tools.register(
+      defineTool({
+        name,
+        description: name,
+        parameters: {},
+        output: { schema: { type: 'string' }, render: (_args: unknown, value: string) => [{ type: 'text', text: value }] },
+        isConcurrencySafe: () => true,
+        execute: async () => {
+          calls.push(name)
+          return '{}'
+        }
+      })
     )
-  const business = {
-    config: { runtimeDir: home, analysisAgentCode: 'sales_forecast' },
-    watchIdentity: () => () => {},
-    status: () => ({ authenticated: false }),
-    surfaceFor: () => undefined,
-    currentPageIdentity: () => undefined,
-    readTurnRevision: () => 0,
-    assertExecutionAllowed: () => {},
-    turnStopKind: () => undefined
-  }
-  onTestFinished(mountBusinessPrompts(ctx, business as never, createCapabilityRegistry([])))
+  )
   const execute = (name: string, agent?: Awaited<ReturnType<typeof agentOn>>) =>
-    ctx.tools.execute({ callId: name as never, name, arguments: {}, agent, signal: new AbortController().signal })
-  return { ctx, home, resources, calls, execute }
+    ctx.tools
+      .execute({ calls: [{ type: 'tool-call', id: name as never, name: name, arguments: JSON.stringify({}) }], agent: agent, signal: new AbortController().signal })
+      .then(batch => batch.results[0].result)
+  return {
+    ctx,
+    home,
+    resources,
+    get calls() {
+      return [...calls, ...network.filter(row => row.body?.method === 'tools/call')]
+    },
+    execute
+  }
 }
 
 it('ordinary Skill Sessions hide gated GEA tools, retain independent MCP and report their actual preset', async () => {
@@ -107,14 +98,22 @@ it('a named child of an ordinary Session inherits the actual ordinary preset and
       { global: true }
     )
   )
-  const result = await f.ctx.tools.execute({
-    callId: 'inventory-role-child' as never,
-    name: 'subagent',
-    arguments: { description: '基地库存经营分析 Agent', prompt: 'Explain the inventory rules.', run_in_background: false },
-    agent: parent,
-    signal: new AbortController().signal
-  })
+  const result = await f.ctx.tools
+    .execute({
+      calls: [
+        {
+          type: 'tool-call',
+          id: 'inventory-role-child' as never,
+          name: 'subagent',
+          arguments: JSON.stringify({ description: '基地库存经营分析 Agent', prompt: 'Explain the inventory rules.' })
+        }
+      ],
+      agent: parent,
+      signal: new AbortController().signal
+    })
+    .then(batch => batch.results[0].result)
   expect(result.isError).toBe(false)
+  await f.ctx.subagents.waitForTreeWork(parent)
   expect(children).toHaveLength(1)
   expect(JSON.stringify(children)).toContain('"preset":"standard"')
   expect(JSON.stringify(children)).toContain('"parentSessionId":"ordinary-parent"')

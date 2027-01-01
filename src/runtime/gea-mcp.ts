@@ -143,7 +143,7 @@ export function followGeaLogin(service: GeaMcpService, mount: (tools: GeaMcpTool
 }
 
 export function mountGeaMcp(ctx: Context): void {
-  ctx.inject(['geaMcp', 'tools', 'agents', 'agentPresets', 'systemPrompt'], host => {
+  ctx.inject(['geaMcp', 'tools', 'agents', 'systemPrompt'], host => {
     const service = (host as unknown as { geaMcp: GeaMcpService }).geaMcp
     if (service.version !== 2) throw Error('Unsupported GEA MCP service version')
     host.effect(() => {
@@ -154,6 +154,7 @@ export function mountGeaMcp(ctx: Context): void {
           const raw = rawNames.get(name)
           return typeof agent.id === 'string' && raw !== undefined && service.allows(agent.id, raw)
         },
+        () => rawNames.keys(),
         listener => service.watch(listener)
       )
       const registry = (host as unknown as ToolHost).tools
@@ -200,29 +201,29 @@ export function mountGeaMcp(ctx: Context): void {
         () => host.logger?.warn('GEA MCP discovery failed; check the current login and published tool grants.')
       )
       const stopRefresh = host.on('agent/inbox/inserted', ({ agent }) => {
-        if (service.allows(agent.id)) login.refresh(agent.id)
+        if (!service.allows(agent.id)) return
+        login.refresh(agent.id)
+        if (agent.status !== 'idle') return
+        try {
+          return agent.runMaintenance(signal => login.ready(signal))
+        } catch {
+          return
+        }
       })
 
-      const observed = new WeakMap<object, number>()
-      const stopCapture = host.systemPrompt.tools(context => {
-        observed.set(context, login.revision)
-        return { schemas: [] }
+      const stopCreation = host.on('agent/created', async ({ agent, signal }) => {
+        if (service.allows(agent.id)) await login.ready(signal)
+        stopScope.sync()
       })
-      const stopAssembly = host.on(
-        'system-prompt/assemble',
-        async (_assembly, context, next) => {
-          const agent = context.agent
-          if (agent === undefined || !service.allows(agent.id)) return next()
-          await login.ready(context.signal)
-          if (observed.get(context) !== login.revision) return host.systemPrompt.assemble(context)
-          return next()
-        },
-        true
-      )
+      const stopStep = host.on('agent/pre-step', async ({ agent, signal }, next) => {
+        if (service.allows(agent.id)) await login.ready(signal)
+        stopScope.sync()
+        return next()
+      })
       return async () => {
         stopRefresh()
-        stopAssembly()
-        stopCapture()
+        stopCreation()
+        stopStep()
         await login.dispose()
         stopScope()
       }

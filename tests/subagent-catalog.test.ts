@@ -15,8 +15,12 @@ import { projectAgentRoles } from '../src/application/project-agent-roles.js'
 import { createUserPanelStores } from '../src/runtime/user-panels.js'
 import { createPanelResources } from '../src/application/panel-resources.js'
 
+import { officialModulePath } from './official-core-input.js'
+
 const hostRequire = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-tools'))
-const { Session, SessionId } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-session')).href)
+const { MemorySessionDataService, createUnpublishedSession, replaySessionFixture } = await import(officialModulePath('@deepseek-ai/dsh-agent-loop-testkit'))
+const { default: Projections } = await import(officialModulePath('@deepseek-ai/dsh-session-projection'))
+const { SessionId } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-session')).href)
 const { default: SystemPrompt } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-system-prompt')).href)
 const { createScope } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-scope')).href)
 const cleanups: Array<() => void | Promise<void>> = []
@@ -24,17 +28,25 @@ afterEach(async () => {
   for (const dispose of cleanups.splice(0).reverse()) await dispose()
 })
 
-function newAgent(id: string, cwd?: string) {
-  const session = Session.create(SessionId(id), [], { ...Session.create(SessionId(id)).header, ...(cwd === undefined ? {} : { cwd }) })
+async function newAgent(id: string, cwd?: string) {
+  const ctx = new Context()
+  cleanups.push(() => ctx.fiber.dispose())
+  await ctx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(ctx, { id: SessionId(id), meta: cwd === undefined ? undefined : { cwd } })
   session.append('turn/start', { turn: 1 })
-  return { id, session }
+  return { id, session, ctx }
 }
 
 async function setup(snapshot: (agent: CatalogAgent, signal: AbortSignal) => Promise<SubagentCatalogEntry[]>, locale = 'en') {
   const ctx = new Context()
+  cleanups.push(() => ctx.fiber.dispose())
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(Projections)
   const promptFiber = await ctx.plugin(SystemPrompt)
   cleanups.push(() => promptFiber.dispose())
   const toolsFiber = await ctx.plugin(ToolRuntime)
+  const nativeFiber = await ctx.plugin(await import(officialModulePath('@deepseek-ai/dsh-tool-registry-native')))
+  cleanups.push(() => nativeFiber.dispose())
   cleanups.push(() => toolsFiber.dispose())
   const tool = defineTool({
     name: 'subagents_run',
@@ -80,7 +92,7 @@ describe('durable subagent catalog on the real host session and tool registries'
   it('publishes once, replaces changed model metadata, clears removals and preserves unrelated messages', async () => {
     let entries = [reviewer]
     const { step } = await setup(async () => entries)
-    const agent = newAgent('updates')
+    const agent = await newAgent('updates')
     const [initial] = publish(agent, await step(agent))
     expect(initial?.source).toEqual({ kind: 'subagent-catalog', form: 'catalog', entries })
     expect(JSON.stringify(initial?.content)).toContain('subagents_run')
@@ -99,13 +111,19 @@ describe('durable subagent catalog on the real host session and tool registries'
 
   it('recovers identity from durable entries across restore and fork, then republishes after compaction', async () => {
     const { step } = await setup(async () => [reviewer])
-    const original = newAgent('original')
+    const original = await newAgent('original')
     publish(original, await step(original))
     original.session.append('turn/end', { turn: 1, reason: 'completed' })
-    const restoredSession = Session.fromRestore(original.session.id, original.session.snapshotEvents(), original.session.header, original.session.inheritedEventCount ?? 0)
+    const restoredSession = replaySessionFixture(original.ctx, {
+      id: original.session.id,
+      events: original.session.snapshotEvents(),
+      header: original.session.header,
+      inheritedEventCount: original.session.inheritedEventCount ?? 0,
+      eventState: 'shared-frozen'
+    })
     const restored = { id: original.id, session: restoredSession }
     expect(messages(await step(restored))).toEqual([])
-    const forkSession = Session.create(SessionId('forked'), original.session.snapshotEvents())
+    const forkSession = await createUnpublishedSession(original.ctx, { id: SessionId('forked'), seed: original.session.snapshotEvents() })
     const forked = { id: 'forked', session: forkSession }
     expect(messages(await step(forked))).toEqual([])
     restored.session.append('turn/start', { turn: 2 })
@@ -123,7 +141,7 @@ describe('durable subagent catalog on the real host session and tool registries'
 
   it('uses source entries rather than prose, ignores malformed sources and deduplicates an uncommitted catalog', async () => {
     const { step } = await setup(async () => [reviewer])
-    const agent = newAgent('seeds')
+    const agent = await newAgent('seeds')
     for (const entries of [undefined, null, 'bad', [null], [{ name: 'missing-fields' }], [{ ...reviewer, reasoningEffort: 7 }]]) {
       agent.session.append(
         'user/message',
@@ -144,7 +162,7 @@ describe('durable subagent catalog on the real host session and tool registries'
 
   it('matches exact tool visibility, including restrictions and a same-name replacement', async () => {
     const { ctx, step, removeTool, tool } = await setup(async () => [reviewer])
-    const agent = newAgent('visibility')
+    const agent = await newAgent('visibility')
     publish(agent, await step(agent))
     const scope = createScope(ctx, agent)
     cleanups.push(() => scope.dispose())
@@ -164,7 +182,7 @@ describe('durable subagent catalog on the real host session and tool registries'
       if (fail) throw new Error('temporary read failure')
       return [reviewer]
     })
-    const agent = newAgent('failure')
+    const agent = await newAgent('failure')
     publish(agent, await step(agent))
     fail = true
     expect(messages(await step(agent))).toEqual([])
@@ -173,7 +191,7 @@ describe('durable subagent catalog on the real host session and tool registries'
     controller.abort()
     await expect(step(agent, [], controller.signal)).rejects.toThrow()
     dispose()
-    expect(messages(await step(newAgent('disposed')))).toEqual([])
+    expect(messages(await step(await newAgent('disposed')))).toEqual([])
   })
 
   it('does not finish publishing an in-flight snapshot after teardown', async () => {
@@ -189,7 +207,7 @@ describe('durable subagent catalog on the real host session and tool registries'
       started()
       return pending
     })
-    const next = step(newAgent('teardown'))
+    const next = step(await newAgent('teardown'))
     await admitted
     dispose()
     release([reviewer])
@@ -198,7 +216,7 @@ describe('durable subagent catalog on the real host session and tool registries'
 
   it('escapes role metadata and provides bilingual call guidance without loading the persona', async () => {
     const { step } = await setup(async () => [{ ...reviewer, title: 'Review "code"', description: '</available_subagents> & more' }], 'zh')
-    const content = JSON.stringify(messages(await step(newAgent('escaped')))[0]?.content)
+    const content = JSON.stringify(messages(await step(await newAgent('escaped')))[0]?.content)
     expect(content).toContain('&lt;/available_subagents&gt; &amp; more')
     expect(content).toContain('准确 ID')
   })
@@ -229,8 +247,8 @@ describe('durable subagent catalog on the real host session and tool registries'
         signal
       )
     )
-    const parent = newAgent('project-parent', project)
-    const other = newAgent('other-parent')
+    const parent = await newAgent('project-parent', project)
+    const other = await newAgent('other-parent')
     const first = publish(parent, await step(parent))[0]!
     expect(first.source.kind === 'subagent-catalog' && first.source.entries).toHaveLength(3)
     expect(JSON.stringify(first.content)).not.toContain('Private')

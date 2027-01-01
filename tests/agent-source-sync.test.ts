@@ -43,7 +43,8 @@ it('previews source conflicts without changing live configuration, then publishe
   const post = async (path: string, body: unknown) =>
     (
       await handler.fetch(
-        new Request(`http://localhost${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost' }, body: JSON.stringify(body) })
+        new Request(`http://localhost${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost' }, body: JSON.stringify(body) }),
+        ctx.connection.createPeer({ principal: { kind: 'owner' } })
       )
     ).json()
   await writeFile(manifest, JSON.stringify({ name: 'sync-source', systemPrompt: 'UPSTREAM_CHANGED' }))
@@ -140,7 +141,7 @@ it('merges source Skill and MCP conflicts without exposing secrets and retains o
     agent = await agents.saveSkills(agent.id, [{ ...agent.skills[0], content: 'LOCAL_SKILL' }])
     const old = await agentOn(ctx, 'old-source-connections', agent.preset)
     expect((await ctx.skills.get('source-skill', { scope: old }))?.content).toBe('LOCAL_SKILL')
-    expect(ctx.tools.schemas(old).some(row => row.name.endsWith('__echo_local'))).toBe(true)
+    expect(ctx.tools.getAll(old).some(row => row.name.endsWith('__echo_local'))).toBe(true)
     await saveSource('new')
     const preview = await sources.preview({ id: agent.id })
     expect(preview.conflicts.map(row => row.key)).toEqual(expect.arrayContaining(['skill:source-skill', 'mcp:service']))
@@ -163,10 +164,10 @@ it('merges source Skill and MCP conflicts without exposing secrets and retains o
     const updated = await sources.commit({ token: preview.token, resolutions: { 'skill:source-skill': { choice: 'local' }, 'mcp:service': { choice: 'upstream' } } })
     const fresh = await agentOn(ctx, 'fresh-source-connections', updated.preset)
     expect((await ctx.skills.get('source-skill', { scope: fresh }))?.content).toBe('LOCAL_SKILL')
-    expect(ctx.tools.schemas(fresh).some(row => row.name.endsWith('__echo_new'))).toBe(true)
-    expect(ctx.tools.schemas(fresh).some(row => row.name.endsWith('__echo_local'))).toBe(false)
-    expect(ctx.tools.schemas(old).some(row => row.name.endsWith('__echo_local'))).toBe(true)
-    expect(ctx.tools.schemas(old).some(row => row.name.endsWith('__echo_new'))).toBe(false)
+    expect(ctx.tools.getAll(fresh).some(row => row.name.endsWith('__echo_new'))).toBe(true)
+    expect(ctx.tools.getAll(fresh).some(row => row.name.endsWith('__echo_local'))).toBe(false)
+    expect(ctx.tools.getAll(old).some(row => row.name.endsWith('__echo_local'))).toBe(true)
+    expect(ctx.tools.getAll(old).some(row => row.name.endsWith('__echo_new'))).toBe(false)
     expect(await agents.mcp!.list(agent.id)).toHaveLength(1)
     const currentConnection = (await agents.mcp!.list(agent.id))[0]
     await agents.mcp!.remove({ agentId: agent.id, connectionId: currentConnection.connectionId })
@@ -180,13 +181,13 @@ it('merges source Skill and MCP conflicts without exposing secrets and retains o
     expect(await agents.mcp!.list(agent.id)).toHaveLength(0)
 
     await agents.setEnabled(agent.id, false)
-    expect(ctx.tools.schemas(old).some(row => row.name.endsWith('__echo_local'))).toBe(false)
+    expect(ctx.tools.getAll(old).some(row => row.name.endsWith('__echo_local'))).toBe(false)
     expect(JSON.stringify(await agents.list())).not.toContain('UPSTREAM_SECRET')
     await agents.setEnabled(agent.id, true)
     await catalog.removeSource(source.id)
     sources.changed()
-    expect(ctx.tools.schemas(old).some(row => row.name.endsWith('__echo_local'))).toBe(false)
-    expect(ctx.tools.schemas(fresh).some(row => row.name.endsWith('__echo_new'))).toBe(false)
+    expect(ctx.tools.getAll(old).some(row => row.name.endsWith('__echo_local'))).toBe(false)
+    expect(ctx.tools.getAll(fresh).some(row => row.name.endsWith('__echo_new'))).toBe(false)
   } finally {
     await agents.dispose()
     await stop()

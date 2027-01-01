@@ -137,7 +137,9 @@ it('publishes the installed APS persona and four callable Skills to a real Core 
   const visible = (await ctx.skills.list({ scope: agent, cwd: home })).filter(skill => skill.invocation.modelInvocable).map(skill => skill.name)
   for (const name of profile.skills) {
     expect(visible).toContain(name)
-    const result = await ctx.tools.execute({ callId: name as never, name: 'skill', arguments: { name }, agent, signal: new AbortController().signal })
+    const result = await ctx.tools
+      .execute({ calls: [{ type: 'tool-call', id: name as never, name: 'skill', arguments: JSON.stringify({ name }) }], agent: agent, signal: new AbortController().signal })
+      .then(batch => batch.results[0].result)
     expect(JSON.stringify(result)).not.toContain('not available for model invocation')
     expect(JSON.stringify(result)).toContain(name)
   }

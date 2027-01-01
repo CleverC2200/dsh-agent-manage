@@ -72,7 +72,8 @@ it('registers all four sales Skills at empty-home startup and selects the origin
         new Request(
           `http://localhost/api/agent-manage/agents${path}`,
           value === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) }
-        )
+        ),
+        ctx.connection.createPeer({ principal: { kind: 'owner' } })
       )
     expect(response.status).toBe(200)
     return response.json()
@@ -88,7 +89,9 @@ it('registers all four sales Skills at empty-home startup and selects the origin
   expect(originalPrompt).toContain('`frozen-food-base-inventory-insight`技能进行基地库存诊断分析')
   expect(originalPrompt).toContain('`frozen-food-sales-operations-diagnosis`技能进行产销协同全环节诊断分析')
   const originalDefault = ctx.agentPresets.defaultId
-  const sources = await ctx.connection.createSharedFetchHandler('/api').fetch(new Request('http://localhost/api/agent-manage/agent-sources'))
+  const sources = await ctx.connection
+    .createSharedFetchHandler('/api')
+    .fetch(new Request('http://localhost/api/agent-manage/agent-sources'), ctx.connection.createPeer({ principal: { kind: 'owner' } }))
   expect(await sources.json()).toContainEqual(
     expect.objectContaining({
       id: 'bundled-sales-plan',
@@ -151,7 +154,7 @@ it('registers all four sales Skills at empty-home startup and selects the origin
   const selected = await agentOn(ctx, 'sales-selected', selection.preset, undefined, isolatedHome)
   const tools = (agent: typeof standard) =>
     ctx.tools
-      .schemas(agent)
+      .getAll(agent)
       .map(tool => tool.name)
       .sort()
   expect(tools(selected)).toEqual(tools(standard))
@@ -160,22 +163,36 @@ it('registers all four sales Skills at empty-home startup and selects the origin
   expect(ctx.commands.list(selected).map(command => command.name)).toContain('compact')
   expect(ctx.agentPresets.serviceFor(selected, 'compaction')?.constructor.name).toBe('BasicCompactionEngine')
   expect(tools(orchestration)).toEqual(tools(standard))
-  const prototypeReference = await ctx.tools.execute({
-    callId: 'orchestration-prototype-reference' as never,
-    name: 'skill_reference_read',
-    arguments: { skill: 'prototype-html', path: 'assets/example.html', limit: 2 },
-    agent: orchestration,
-    signal: options.signal
-  })
+  const prototypeReference = await ctx.tools
+    .execute({
+      calls: [
+        {
+          type: 'tool-call',
+          id: 'orchestration-prototype-reference' as never,
+          name: 'skill_reference_read',
+          arguments: JSON.stringify({ skill: 'prototype-html', path: 'assets/example.html', limit: 2 })
+        }
+      ],
+      agent: orchestration,
+      signal: options.signal
+    })
+    .then(batch => batch.results[0].result)
   expect(prototypeReference.isError).toBe(false)
   expect(JSON.stringify(prototypeReference)).toContain('<!DOCTYPE html>')
-  const reference = await ctx.tools.execute({
-    callId: 'bundled-sales-reference' as never,
-    name: 'skill_reference_read',
-    arguments: { skill: 'sinian-forecast-scope', path: '../../references/rules-and-conflicts.md', limit: 2 },
-    agent: selected,
-    signal: options.signal
-  })
+  const reference = await ctx.tools
+    .execute({
+      calls: [
+        {
+          type: 'tool-call',
+          id: 'bundled-sales-reference' as never,
+          name: 'skill_reference_read',
+          arguments: JSON.stringify({ skill: 'sinian-forecast-scope', path: '../../references/rules-and-conflicts.md', limit: 2 })
+        }
+      ],
+      agent: selected,
+      signal: options.signal
+    })
+    .then(batch => batch.results[0].result)
   expect(reference.isError).toBe(false)
   expect(JSON.stringify(reference)).toContain('rules-and-conflicts.md')
   expect(JSON.stringify(reference)).toContain((await readFile(resolve('business-resources/sinian-demand-forecast/references/rules-and-conflicts.md'), 'utf8')).split('\n')[0])

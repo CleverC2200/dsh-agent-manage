@@ -76,7 +76,7 @@ test('automatic source checks and manual joint checks use distinct merge context
     "steps.affected.outputs.sdk == 'true' && steps.reuse.outputs.hit != 'true'"
   )
   assert.equal(checks.find(step => step.name === 'Select affected behavior and type checks before preparation').run, 'node scripts/source-quality.mjs --phase affected-plan')
-  assert.match(checks.find(step => step.id === 'core').run, /ciCores\('required'\)/)
+  assert.match(checks.find(step => step.id === 'core').run, /ciCores\('required', \{sourceReview:true\}\)\[0\]\.head/)
   assert.doesNotMatch(checks.find(step => step.id === 'core').run, /current-core|adaptation/)
 })
 

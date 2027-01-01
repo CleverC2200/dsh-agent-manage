@@ -13,7 +13,9 @@ const { default: Tools } = await official('@deepseek-ai/dsh-tools')
 const { default: SystemPrompt } = await official('@deepseek-ai/dsh-system-prompt')
 const { default: Skills } = await official('@deepseek-ai/dsh-skill')
 const { createScope } = await official('@deepseek-ai/dsh-scope')
-const { Session, SessionId } = await official('@deepseek-ai/dsh-session')
+const { MemorySessionDataService, createUnpublishedSession } = await official('@deepseek-ai/dsh-agent-loop-testkit')
+const { default: Projections } = await official('@deepseek-ai/dsh-session-projection')
+const { SessionId } = await official('@deepseek-ai/dsh-session')
 
 test('the fixed official Skill and tool registries execute Manage computation only for an actually enabled Catalog suite', async t => {
   const root = await mkdtemp(join(tmpdir(), 'manage-actual-registry-'))
@@ -41,8 +43,11 @@ test('the fixed official Skill and tool registries execute Manage computation on
   await catalog.load()
   await catalog.mergeSources([{ id: 'fixture', url: source, local: true }])
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(Projections)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(Tools)
+  await ctx.plugin(await official('@deepseek-ai/dsh-tool-registry-native'))
   await ctx.plugin(Skills)
   t.onTestFinished(() => ctx.fiber.dispose())
   let runtime
@@ -63,10 +68,7 @@ test('the fixed official Skill and tool registries execute Manage computation on
   const agent = {
     id,
     ctx: undefined as unknown,
-    session: Session.create(id, [], {
-      ...Session.create(id).header,
-      cwd: root
-    })
+    session: await createUnpublishedSession(ctx, { id, meta: { cwd: root } })
   }
   agent.ctx = createScope(runtime, agent).ctx
   const reference = JSON.parse(await readFile(new URL('./fixtures/forecast-v2-reference.json', import.meta.url), 'utf8'))
@@ -75,13 +77,13 @@ test('the fixed official Skill and tool registries execute Manage computation on
     for (const field of ['base_plan_qty', 'base_actual_to_cutoff_qty', 'prior_base_actual_qty', 'prior_target_actual_qty', 'target_yoy_growth', 'target_mom_growth'])
       row[field] = String(row[field])
   const execute = () =>
-    runtime.tools.execute({
-      callId: 'pure-calculation',
-      name: 'forecast_compute',
-      arguments: input,
-      agent,
-      signal: new AbortController().signal
-    })
+    runtime.tools
+      .execute({
+        calls: [{ type: 'tool-call', id: 'pure-calculation', name: 'forecast_compute', arguments: JSON.stringify(input) }],
+        agent: agent,
+        signal: new AbortController().signal
+      })
+      .then(batch => batch.results[0].result)
   const absent = await execute()
   assert.equal(absent.isError, true)
   assert.match(JSON.stringify(absent), /FORECAST_CAPABILITY_DISABLED/)

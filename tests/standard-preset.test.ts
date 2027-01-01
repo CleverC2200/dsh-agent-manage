@@ -1,6 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { load } from 'js-yaml'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { composeStandardPreset, MINIMAL_SYSTEM_PROMPT } from '../src/runtime/standard-preset.js'
 import { expect, it, vi } from 'vitest'
 import { agentOn, completion, history, official, presetHarness, record, turn } from './core-preset-harness.js'
@@ -39,7 +38,10 @@ it('limits the inherited orchestration catalog and Skill tool to declared busine
   const catalogs = requests.at(-1)?.messages.filter(message => message.content.some(block => block.text?.includes('<available_skills>'))) ?? []
   expect(JSON.stringify(catalogs)).not.toContain('unrelated-business')
   expect(JSON.stringify(catalogs)).toContain('general-skill')
-  const execute = (name: string) => ctx.tools.execute({ callId: name as never, name: 'skill', arguments: { name }, agent, signal: new AbortController().signal })
+  const execute = (name: string) =>
+    ctx.tools
+      .execute({ calls: [{ type: 'tool-call', id: name as never, name: 'skill', arguments: JSON.stringify({ name }) }], agent: agent, signal: new AbortController().signal })
+      .then(batch => batch.results[0].result)
   expect(JSON.stringify(await execute('unrelated-business'))).toContain('not available for model invocation')
   expect(JSON.stringify(await execute('frozen-food-sales-operations-diagnosis'))).toContain('frozen-food-sales-operations-diagnosis')
   expect(JSON.stringify(await execute('general-skill'))).toContain('Generic fixture instructions')
@@ -111,7 +113,11 @@ it.each(['source', 'directory', 'disabled-directory'])('keeps business isolation
   )
   const agent = await agentOn(ctx, 'sales-isolation', 'sales-isolation-fixture', undefined, home)
   const execute = async (name: string) =>
-    JSON.stringify(await ctx.tools.execute({ callId: name as never, name: 'skill', arguments: { name }, agent, signal: new AbortController().signal }))
+    JSON.stringify(
+      await ctx.tools
+        .execute({ calls: [{ type: 'tool-call', id: name as never, name: 'skill', arguments: JSON.stringify({ name }) }], agent: agent, signal: new AbortController().signal })
+        .then(batch => batch.results[0].result)
+    )
   const selectedResult =
     failure === 'disabled-directory' ? 'not available for model invocation' : failure === 'source' ? 'Instructions for selected-sales' : 'Snapshot instructions for selected-sales'
   expect(await execute('selected-sales')).toContain(selectedResult)
@@ -162,7 +168,7 @@ it('keeps the final official standard tools, commands and compaction provider in
   const orchestration = await agentOn(ctx, 'orchestration', 'auto-negotiation')
   const tools = (agent: typeof standard) =>
     ctx.tools
-      .schemas(agent)
+      .getAll(agent)
       .map(row => row.name)
       .sort()
   expect(tools(orchestration)).toEqual(tools(standard))
@@ -171,8 +177,8 @@ it('keeps the final official standard tools, commands and compaction provider in
   expect(ctx.commands.list(orchestration).map(row => row.name)).toContain('compact')
   expect(ctx.agentPresets.serviceFor(orchestration, 'compaction')?.constructor.name).toBe('BasicCompactionEngine')
   const minimal = await agentOn(ctx, 'minimal', 'minimal')
-  expect(ctx.commands.list(minimal).map(row => row.name)).not.toContain('compact')
-  expect(ctx.agentPresets.serviceFor(minimal, 'compaction')).toBeUndefined()
+  expect(ctx.commands.list(minimal).map(row => row.name)).toContain('compact')
+  expect(ctx.agentPresets.serviceFor(minimal, 'compaction')?.constructor.name).toBe('BasicCompactionEngine')
   await record('final-capabilities', {
     preset: 'auto-negotiation',
     tools: tools(orchestration),
@@ -339,14 +345,14 @@ it('keeps standard capabilities while replacing the company persona and automati
   const { ctx } = await presetHarness()
   const standard = await ctx.agentPresets.readDocument('standard')
   const composed = await ctx.agentPresets.readDocument('auto-negotiation')
-  const expected = (load(standard.content, { schema: entryListSchema }) as { name: string; config?: unknown }[]).filter(row => row.name !== '@deepseek-ai/dsh-agent-instructions')
+  const expected = (parseEntryYaml(standard.content) as { name: string; config?: unknown }[]).filter(row => row.name !== '@deepseek-ai/dsh-agent-instructions')
   expected.find(row => row.name === '@deepseek-ai/dsh-persona')!.config = {
     prefix: MINIMAL_SYSTEM_PROMPT + '\n\n' + (await readFile('business-resources/orchestration/prompt.md', 'utf8')),
     suffix: '',
     complete: true,
     includeRuntimeContext: false
   }
-  const actual = load(composed.content, { schema: entryListSchema }) as { name: string; config?: unknown }[]
+  const actual = parseEntryYaml(composed.content) as { name: string; config?: unknown }[]
   expect(actual.filter(row => row.name !== 'dsh-agent-manage/user-agent-skills')).toEqual(expected)
   expect(actual.find(row => row.name === 'dsh-agent-manage/user-agent-skills')).toMatchObject({ id: 'user-agent-skills', config: { inheritSkills: true } })
 })
@@ -360,13 +366,13 @@ it('sends only the fixed system instructions and selected user persona while ret
   const messages = agent.session.snapshotEvents().filter(event => event.type === 'system/message')
   expect(messages).toHaveLength(1)
   expect(messages[0]).toMatchObject({ data: { message: { content: [{ type: 'text', text: MINIMAL_SYSTEM_PROMPT + '\n\n用户配置的业务角色正文。' }] } } })
-  expect(
-    agent.session
-      .snapshotEvents()
-      .filter(event => event.type === 'user/message')
-      .some(event => event.data.source.kind === 'runtime-context' || event.data.source.kind === 'agent-instructions')
-  ).toBe(false)
-  expect(requests.at(-1)?.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['skill', 'read', 'write', 'edit', 'bash']))
+  const sources = agent.session
+    .snapshotEvents()
+    .filter(event => event.type === 'user/message')
+    .map(event => event.data.source)
+  expect(sources.some(source => source.kind === 'agent-instructions')).toBe(false)
+  expect(sources.filter(source => source.kind === 'runtime-context').flatMap(source => source.sections.map(section => section.name))).toEqual(['subagent:identity'])
+  expect(requests.at(-1)?.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['skill', 'read', 'write', 'edit', process.platform === 'win32' ? 'pwsh' : 'bash']))
 })
 
 it('rejects a conflicting business tool nested in a new isolated group', async () => {
@@ -389,21 +395,26 @@ it('keeps the four official modes and their disabled or conditional providers', 
   const creative = await agentOn(ctx, 'mode-creative', 'cordis')
   const tools = (agent: typeof standard) =>
     ctx.tools
-      .schemas(agent)
+      .getAll(agent)
       .map(row => row.name)
       .sort()
-  expect(tools(standard)).toContain('workflow')
-  expect(tools(ptc)).not.toContain('workflow')
-  expect(tools(creative)).toEqual(expect.arrayContaining(['workflow', 'cordis_inspect_list', 'cordis_inspect_query']))
+  expect(tools(standard)).toEqual(expect.arrayContaining(['subagent', 'subagent_fork', 'wait_agent', 'send_message', 'list_agents']))
+  expect(tools(ptc)).toEqual(['run_code'])
+  expect(tools(creative)).toEqual(expect.arrayContaining(['subagent', 'subagent_fork', 'cordis_inspect']))
   expect(tools(creative)).toContain('present')
   expect(tools(creative)).toContain('plugin_manager')
-  expect(tools(standard)).not.toContain('plugin_manager')
+  expect(tools(standard)).toContain('plugin_manager')
   expect(tools(ptc)).not.toContain('plugin_manager')
-  const inspect = await ctx.tools.execute({ callId: 'creator-inspect' as never, name: 'cordis_inspect_list', arguments: {}, agent: creative, signal: new AbortController().signal })
+  const inspect = await ctx.tools
+    .execute({
+      calls: [{ type: 'tool-call', id: 'creator-inspect' as never, name: 'cordis_inspect', arguments: JSON.stringify({}) }],
+      agent: creative,
+      signal: new AbortController().signal
+    })
+    .then(batch => batch.results[0].result)
   expect(inspect.isError).toBe(false)
-  expect(tools(minimal)).toHaveLength(1)
-  expect(tools(minimal)[0]).toMatch(/bash|pwsh/)
-  expect(ctx.commands.list(minimal)).toEqual([])
+  expect(tools(minimal)).toEqual([process.platform === 'win32' ? 'pwsh' : 'bash', 'read_image'].sort())
+  expect(ctx.commands.list(minimal).map(row => row.name)).toEqual(['compact'])
   expect(ctx.commands.list(creative).map(row => row.name)).toContain('compact')
   for (const agent of [standard, ptc, creative]) {
     expect(tools(agent)).not.toContain('subagent_codex')
@@ -421,6 +432,6 @@ it('keeps the four official modes and their disabled or conditional providers', 
     ptc: tools(ptc),
     creative: tools(creative),
     inspect,
-    optionalProviders: 'Codex, Claude Code and Ralph remain disabled; plugin-manager remains disabled in standard/PTC and conditional on profileContext in Creator'
+    optionalProviders: 'Codex, Claude Code and Ralph remain disabled; plugin-manager is available in standard and Creator with profileContext and is not directly exposed in PTC'
   })
 })

@@ -34,7 +34,7 @@ it.each(inventoryRoles)('$name keeps the actual standard tools through GEA hooks
   for (const name of role.skills) expect(await f.ctx.skills.get(name, { scope: f.agent, cwd: f.home })).toMatchObject({ name })
   const { persona } = JSON.parse(await readFile(join(f.resource.root, f.resource.prompt), 'utf8'))
   expect(JSON.stringify(requests.at(-1)?.messages)).toContain(role.persona)
-  expect(requests.at(-1)?.messages.some(message => message.content.some(block => block.text?.includes(persona)))).toBe(true)
+  expect(requests.at(-1)?.messages.some(message => message.content.some(block => block.text?.includes(persona.replace(/\r?\n$/, ''))))).toBe(true)
   expect(f.agent.session.snapshotEvents().map(row => row.type)).toContain('compaction/summary')
   expect(requests.at(-1)?.messages.some(message => message.content.some(block => block.text?.includes('CHECKPOINT: preserve original task')))).toBe(true)
   const compact = await f.ctx.commands.execute(f.agent, '/compact', [], new AbortController().signal)
@@ -65,7 +65,7 @@ it.each(inventoryRoles)('$name queries its own Consumer and refuses another inve
   expect(() => f.business.assertExecutionAllowed(role.forbiddenConsumer, 'view')).not.toThrow()
   const missingIdentity = await f.query()
   expect(JSON.stringify(missingIdentity)).toContain('GEA MCP requires an enabled business Agent and current GEA identity')
-  expect(f.ctx.tools.schemas(f.agent).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.getAll(f.agent).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
   expect(f.network).toEqual([])
   await f.login()
   const denied = await f.execute('mcp__gea-gateway__query_business_data', { consumerCode: role.forbiddenConsumer })
@@ -94,10 +94,10 @@ it.each(inventoryRoles)('$name queries its own Consumer and refuses another inve
   onTestFinished(off)
   const childResult = await f.execute('subagent', {
     description: 'Check original inventory scope',
-    prompt: 'Continue the original inventory role without widening its Consumer authorization.',
-    run_in_background: false
+    prompt: 'Continue the original inventory role without widening its Consumer authorization.'
   })
   expect(childResult.isError).toBe(false)
+  await f.ctx.subagents.waitForTreeWork(f.agent)
   expect(children).toHaveLength(1)
   expect(JSON.stringify(children)).toContain(f.resource.id)
   expect(JSON.stringify(children)).toContain('GEA_MCP_PLATFORM_ARGUMENT_REJECTED')
@@ -134,7 +134,7 @@ it.each(inventoryRoles)('$name cleans up a disabled resource and restores its re
   const removedQuery = await f.query()
   expect(removedQuery.isError).toBe(true)
   expect(JSON.stringify(removedQuery)).toContain('GEA MCP requires an enabled business Agent and current GEA identity')
-  expect(f.ctx.tools.schemas(f.agent).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
+  expect(f.ctx.tools.getAll(f.agent).map(row => row.name)).not.toContain('mcp__gea-gateway__query_business_data')
   expect(f.network.filter(row => row.body.method === 'tools/call')).toEqual([])
   const releaseDisabled = await f.resources.register([{ ...f.resource, enabled: false }])
   expect((await f.resources.list()).find(row => row.id === f.resource.id)).toMatchObject({ enabled: false })

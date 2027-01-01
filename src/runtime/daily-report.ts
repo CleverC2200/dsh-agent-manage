@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { runReportCall } from './report-call.js'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { createRequire } from 'node:module'
 import { open, realpath, lstat } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
@@ -40,15 +41,7 @@ export function dailyReportTool(host: Context) {
       let sequence = 0
       async function dispatch(name: string, parameters: Record<string, unknown>) {
         ensure()
-        const response = await host.tools.execute({
-          name,
-          arguments: parameters,
-          agent,
-          signal,
-          parent: exec.token,
-          rootCallId: exec.rootCallId,
-          callId: ToolCallId(exec.callId + ':daily:' + ++sequence)
-        })
+        const response = await runReportCall(host, exec, signal, ToolCallId(exec.callId + ':daily:' + ++sequence), name, parameters)
         ensure()
         if (response.isError) throw Error(name === 'present' ? '日报文件展示失败' : '日报文件写入失败')
       }

@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { agentRoleCatalog, executeAgentRole, mountAgentRoleTool, parseAgentRole, resolveAgentModel, type AgentRoleHost } from '../src/runtime/agent-role-router.js'
 import type { Context } from '@deepseek-ai/cordis'
 
+vi.mock('@deepseek-ai/dsh-session-store', () => ({ appendPluginRecord: (session, type, data) => session.append(type, data) }))
+
 const roots: string[] = []
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
@@ -12,13 +14,25 @@ afterEach(async () => {
 
 function hostFixture() {
   const dispose = vi.fn()
-  const start = vi.fn(async () => ({ id: 'child-1', result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: 'done' }] }), dispose }))
+  const section = vi.fn(),
+    restrict = vi.fn(),
+    append = vi.fn(),
+    detach = vi.fn()
+  let compose
+  const start = vi.fn(async ({ childId }) => {
+    compose({ agent: { id: childId, ctx: { systemPrompt: { section, getSectionOrder: () => 100 }, tools: { restrict } }, session: { append } } })
+    return { childId: 'child-1', result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: 'done' }] }), dispose }
+  })
   const host: AgentRoleHost = {
     tools: { register: vi.fn(() => vi.fn()) },
     llm: { listProviders: () => [{ id: 'deepseek' }, { id: 'other' }], listModels: async () => [{ id: 'shared-model' }], resolveCallConfig: vi.fn(async config => config) },
-    subagents: { start }
+    on: vi.fn((_event, handler) => {
+      compose = handler
+      return detach
+    }),
+    subagents: { startActivation: start }
   }
-  return { host, start, dispose }
+  return { host, start, dispose, section, restrict, append, detach }
 }
 
 async function roleFile(text: string) {
@@ -67,21 +81,26 @@ describe('agent role metadata and runtime routing', () => {
   })
 
   it('runs the selected persona with model options, tool restrictions, parent, cancellation and depth cap', async () => {
-    const { host, start, dispose } = hostFixture()
+    const { host, start, dispose, section, restrict, append, detach } = hostFixture()
     const entry = await roleFile('---\nmodel: deepseek/deepseek-chat\ntools: [read, grep]\ndisallowedTools: bash\n---\nReview carefully.')
     const parent = { id: 'parent-1' }
     const signal = new AbortController().signal
     expect(await executeAgentRole(host, async () => [entry], entry.name, 'Review my diff', parent, signal)).toEqual({ runId: 'child-1', output: [{ type: 'text', text: 'done' }] })
-    expect(start).toHaveBeenCalledWith('spawn', {
+    expect(start).toHaveBeenCalledWith({
+      provider: 'spawn',
+      delivery: 'caller',
+      childId: expect.any(String),
       label: entry.name,
       parent,
       signal,
       maxDepth: 3,
       prompt: [{ type: 'text', text: 'Review my diff' }],
-      persona: 'Review carefully.',
-      agentOptions: { provider: 'deepseek', model: 'deepseek-chat' },
-      toolFilter: { allow: ['read', 'grep'], deny: ['bash'] }
+      agentOptions: { provider: 'deepseek', model: 'deepseek-chat' }
     })
+    expect(section).toHaveBeenCalledWith({ name: 'deployment:persona-prefix', text: 'Review carefully.', order: 100 })
+    expect(restrict).toHaveBeenCalledWith({ allow: ['read', 'grep'], deny: ['bash'] })
+    expect(append).toHaveBeenCalledWith('plugin:dsh-agent-manage/agent-role', expect.objectContaining({ persona: 'Review carefully.', childId: start.mock.calls[0][0].childId }))
+    expect(detach).toHaveBeenCalledOnce()
     expect(dispose).toHaveBeenCalledOnce()
     await writeFile(entry.path, '---\ndisabled: true\n---\nReview carefully.')
     await expect(executeAgentRole(host, async () => [entry], entry.name, 'Again', parent, signal)).rejects.toThrow('disabled')
@@ -92,7 +111,7 @@ describe('agent role metadata and runtime routing', () => {
   it('disposes failed runs and preserves failure and partial output', async () => {
     const { host, start, dispose } = hostFixture()
     const entry = await roleFile('---\nmodel: inherit\n---\nReview.')
-    start.mockResolvedValue({ id: 'child-1', result: Promise.resolve({ stopReason: 'max-tokens', output: [{ type: 'text', text: 'partial' }] }), dispose })
+    start.mockResolvedValue({ childId: 'child-1', result: Promise.resolve({ stopReason: 'max-tokens', output: [{ type: 'text', text: 'partial' }] }), dispose })
     await expect(
       executeAgentRole(host, async () => [entry], entry.name, 'Review', { options: { provider: 'deepseek', model: 'deepseek-chat' } }, new AbortController().signal)
     ).rejects.toThrow('max-tokens; partial output')
@@ -107,7 +126,7 @@ describe('agent role metadata and runtime routing', () => {
     expect(host.tools.register).toHaveBeenCalledWith(expect.objectContaining({ name: 'subagents_run' }))
     expect(on).toHaveBeenCalledWith('agent/pre-step', expect.any(Function))
     dispose()
-    expect(disposeListener).toHaveBeenCalledOnce()
+    expect(disposeListener).toHaveBeenCalledTimes(2)
   })
 
   it.each(['reasoning_effort', 'reasoningEffort'])('parses %s and sends all saved model fields through host preflight', async field => {
@@ -119,7 +138,7 @@ describe('agent role metadata and runtime routing', () => {
     expect(summaries[0]).toMatchObject({ provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' })
     await executeAgentRole(host, async () => [entry], entry.name, 'Review', parent, signal)
     expect(host.llm.resolveCallConfig).toHaveBeenCalledWith({ provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' }, signal)
-    expect(start.mock.calls[0]?.[1].agentOptions).toEqual({ provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' })
+    expect(start.mock.calls[0]?.[0].agentOptions).toEqual({ provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' })
   })
 
   it('inherits compatible parent effort but clears it on a model change', async () => {
@@ -129,11 +148,11 @@ describe('agent role metadata and runtime routing', () => {
     const signal = new AbortController().signal
     await executeAgentRole(host, async () => [entry], entry.name, 'Review', parent, signal)
     expect(host.llm.resolveCallConfig).toHaveBeenLastCalledWith(parent.options, signal)
-    expect(start.mock.calls[0]?.[1].agentOptions).toEqual({})
+    expect(start.mock.calls[0]?.[0].agentOptions).toEqual({})
     await writeFile(entry.path, '---\nmodel: deepseek/other-model\n---\nReview')
     await executeAgentRole(host, async () => [entry], entry.name, 'Review', parent, signal)
     expect(host.llm.resolveCallConfig).toHaveBeenLastCalledWith({ provider: 'deepseek', model: 'other-model' }, signal)
-    expect(start.mock.calls[1]?.[1].agentOptions).toEqual({ provider: 'deepseek', model: 'other-model' })
+    expect(start.mock.calls[1]?.[0].agentOptions).toEqual({ provider: 'deepseek', model: 'other-model' })
   })
 
   it('inherits the latest request route instead of stale agent creation options', async () => {
@@ -172,8 +191,8 @@ describe('agent role metadata and runtime routing', () => {
     expect(diagnose).toHaveBeenCalled()
     const inline = { ...entry, name: 'inline', path: '/unused/plugin.json', rawText: '---\nname: Inline\nmodel: deepseek/deepseek-chat\n---\nInline persona' }
     expect((await agentRoleCatalog([inline, entry], signal)).map(role => role.name)).toEqual(['inline', entry.name])
-    const { host, start } = hostFixture()
+    const { host, section } = hostFixture()
     await executeAgentRole(host, async () => [inline], 'inline', 'Review', {}, signal)
-    expect(start.mock.calls[0]?.[1].persona).toBe('Inline persona')
+    expect(section).toHaveBeenCalledWith(expect.objectContaining({ text: 'Inline persona' }))
   })
 })

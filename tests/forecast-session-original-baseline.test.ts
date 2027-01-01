@@ -16,7 +16,9 @@ const { default: Tools } = await official('@deepseek-ai/dsh-tools')
 const { default: SystemPrompt } = await official('@deepseek-ai/dsh-system-prompt')
 const { default: Skills } = await official('@deepseek-ai/dsh-skill')
 const { createScope } = await official('@deepseek-ai/dsh-scope')
-const { Session, SessionId } = await official('@deepseek-ai/dsh-session')
+const { MemorySessionDataService, createUnpublishedSession } = await official('@deepseek-ai/dsh-agent-loop-testkit')
+const { default: Projections } = await official('@deepseek-ai/dsh-session-projection')
+const { SessionId } = await official('@deepseek-ai/dsh-session')
 const { createUserMessage } = await official('@deepseek-ai/dsh-llm')
 
 test('Manage entry registers pure calculation for an official Session and the unchanged original baseline suite', async t => {
@@ -49,8 +51,11 @@ test('Manage entry registers pure calculation for an official Session and the un
   await catalog.install('original-company', 'sinian-demand-forecast')
 
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(Projections)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(Tools)
+  await ctx.plugin(await official('@deepseek-ai/dsh-tool-registry-native'))
   await ctx.plugin(Skills)
   t.onTestFinished(() => ctx.fiber.dispose())
 
@@ -61,7 +66,7 @@ test('Manage entry registers pure calculation for an official Session and the un
   ctx.provide('fs', {})
   await ctx.plugin(Manage, { geaMcp: false, sources: [{ id: 'original-company', url: source, local: true }] })
   const id = SessionId('session-44444444-4444-4444-8444-444444444444')
-  const agent = { id, ctx: undefined as unknown, session: Session.create(id, [], { ...Session.create(id).header, cwd: root }) }
+  const agent = { id, ctx: undefined as unknown, session: await createUnpublishedSession(ctx, { id, meta: { cwd: root } }) }
   agent.ctx = createScope(ctx, agent).ctx
   const baseline = await ctx.skills.get('sinian-demand-baseline', { scope: agent, cwd: root })
   assert.ok(baseline)
@@ -73,7 +78,9 @@ test('Manage entry registers pure calculation for an official Session and the un
     for (const field of ['base_plan_qty', 'base_actual_to_cutoff_qty', 'prior_base_actual_qty', 'prior_target_actual_qty', 'target_yoy_growth', 'target_mom_growth'])
       row[field] = String(row[field])
   const execute = async (args = input, signal = new AbortController().signal) => {
-    const response = await ctx.tools.execute({ callId: 'original-baseline-pure', name: 'forecast_compute', arguments: args, agent, signal })
+    const response = await ctx.tools
+      .execute({ calls: [{ type: 'tool-call', id: 'original-baseline-pure', name: 'forecast_compute', arguments: JSON.stringify(args) }], agent: agent, signal: signal })
+      .then(batch => batch.results[0].result)
     assert.equal(response.isError, false, JSON.stringify(response))
     return JSON.parse(response.content.find(block => block.type === 'text').text)
   }
@@ -106,7 +113,9 @@ test('Manage entry registers pure calculation for an official Session and the un
   assert.equal((await execute(changed)).source.userInputVerified, false)
   const controller = new AbortController()
   controller.abort()
-  const cancelled = await ctx.tools.execute({ callId: 'cancelled-pure', name: 'forecast_compute', arguments: input, agent, signal: controller.signal })
+  const cancelled = await ctx.tools
+    .execute({ calls: [{ type: 'tool-call', id: 'cancelled-pure', name: 'forecast_compute', arguments: JSON.stringify(input) }], agent: agent, signal: controller.signal })
+    .then(batch => batch.results[0].result)
   assert.equal(cancelled.isError, true)
   assert.equal(network, 0)
   assert.equal(

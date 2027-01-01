@@ -194,7 +194,9 @@ export async function baseInventoryHarness(input: BusinessPresetHarnessInput = {
   }
   const service = createGatewayMcpService(ctx, business)
   ctx.provide('geaMcp', service)
-  await ctx.plugin({ apply: mountGeaMcp })
+  const mounted = ctx.plugin({ apply: mountGeaMcp })
+  await mounted.await()
+  onTestFinished(() => mounted.dispose())
   const releasePrompts = mountBusinessPrompts(ctx, business, capabilities)
   onTestFinished(releasePrompts)
   const login = async (prepareTools = true) => {
@@ -204,12 +206,25 @@ export async function baseInventoryHarness(input: BusinessPresetHarnessInput = {
       environment: 'test',
       auth: { token: 'fixture-identity-secret', tenantId: '0', id: 'fixture-user', name: 'Fixture', username: 'fixture' }
     })
-    if (prepareTools) await ctx.systemPrompt.assemble({ scope: agent, agent } as never)
+    if (prepareTools) {
+      const signal = new AbortController().signal
+      await ctx.waterfall('agent/pre-step', { agent, signal, turn: 1, step: 1, messages: [], modelSelection: agent.model.current()! }, async () => ({
+        kind: 'enter' as const,
+        messages: []
+      }))
+      await ctx.systemPrompt.assemble({ scope: agent, agent } as never)
+    }
   }
   const agent = await agentOn(ctx, input.sessionId ?? 'authorized-base', selection.preset, input.seed, input.cwd)
   let call = 0
   const execute = (name: string, arguments_: unknown = {}, subject = agent) =>
-    ctx.tools.execute({ callId: `base-${++call}` as never, name, arguments: arguments_, agent: subject, signal: new AbortController().signal })
+    ctx.tools
+      .execute({
+        calls: [{ type: 'tool-call', id: `base-${++call}` as never, name: name, arguments: JSON.stringify(arguments_) }],
+        agent: subject,
+        signal: new AbortController().signal
+      })
+      .then(batch => batch.results[0].result)
   const query = (consumerCode?: string, subject = agent) =>
     execute(
       'mcp__gea-gateway__query_business_data',

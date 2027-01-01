@@ -67,7 +67,7 @@ if (!childHome) {
       expect(startupMessages.some(message => message.args.some(value => value.includes('MANAGE_STORAGE_UPGRADE_REQUIRED')))).toBe(true)
       const response = await failed.ctx.connection
         .createSharedFetchHandler('/api')
-        .fetch(new Request(`http://localhost/api/agent-manage/resources?cwd=${encodeURIComponent(childHome)}`))
+        .fetch(new Request(`http://localhost/api/agent-manage/resources?cwd=${encodeURIComponent(childHome)}`), failed.ctx.connection.createPeer({ principal: { kind: 'owner' } }))
       expect(response.status).toBe(404)
       expect(await readFile(join(legacy, 'state.json'), 'utf8')).toBe('original retained bytes')
       expect(
@@ -96,7 +96,7 @@ if (!childHome) {
       })
       const response = await failed.ctx.connection
         .createSharedFetchHandler('/api')
-        .fetch(new Request(`http://localhost/api/agent-manage/resources?cwd=${encodeURIComponent(childHome)}`))
+        .fetch(new Request(`http://localhost/api/agent-manage/resources?cwd=${encodeURIComponent(childHome)}`), failed.ctx.connection.createPeer({ principal: { kind: 'owner' } }))
       expect(response.status).toBe(404)
       expect(
         await failed.ctx.agentPresets.resolve('agent-resource-skill').then(
@@ -138,7 +138,10 @@ if (!childHome) {
                       await host.skills.list({ cwd: childHome })
                       const pending = await host.connection
                         .createSharedFetchHandler('/api')
-                        .fetch(new Request(`http://localhost/api/agent-manage/resources?cwd=${encodeURIComponent(childHome)}`))
+                        .fetch(
+                          new Request(`http://localhost/api/agent-manage/resources?cwd=${encodeURIComponent(childHome)}`),
+                          host.connection.createPeer({ principal: { kind: 'owner' } })
+                        )
                       expect(pending.status).toBe(404)
                       resolveProbe()
                     } catch (error) {
@@ -159,7 +162,8 @@ if (!childHome) {
         new Request(`http://localhost/api/agent-manage/resources${path}`, {
           method,
           ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})
-        })
+        }),
+        ctx.connection.createPeer({ principal: { kind: 'owner' } })
       )
     const skillId = 'skill:sales-forecast-result-analysis'
     const list = await request('GET', `?cwd=${encodeURIComponent(childHome)}`)
@@ -181,7 +185,7 @@ if (!childHome) {
     const standard = await agentOn(ctx, 'standard-reference', 'standard', undefined, childHome)
     const tools = (agent: typeof selected) =>
       ctx.tools
-        .schemas(agent)
+        .getAll(agent)
         .map(row => row.name)
         .sort()
     expect(tools(selected)).toEqual(tools(standard))

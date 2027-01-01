@@ -14,7 +14,6 @@ function fixture() {
     agents: { list: () => agents },
     agentPresets: { composedPreset: ctx => presets.get(ctx) },
     tools: {
-      schemas: () => [...names].map(name => ({ name })),
       guard: fn => {
         guard = fn
         return () => {
@@ -70,7 +69,11 @@ it('only permits the forecast preset, hides schemas elsewhere and rejects unscop
   const f = fixture()
   const other = f.add('code')
   const forecast = f.add('gea-readonly')
-  const stop = restrictGeaMcp(f.host, agent => f.host.agentPresets.composedPreset(agent.ctx) === 'gea-readonly')
+  const stop = restrictGeaMcp(
+    f.host,
+    agent => f.host.agentPresets.composedPreset(agent.ctx) === 'gea-readonly',
+    () => f.names
+  )
   expect(f.visible(other)).toEqual(['read'])
   expect(f.visible(forecast)).toContain(tool)
   expect(f.denial(other)).toContain('GEA MCP')
@@ -88,7 +91,11 @@ it('only permits the forecast preset, hides schemas elsewhere and rejects unscop
 
 it('tracks new tools, logout/login, preset switches and agent disposal without event recursion', () => {
   const f = fixture()
-  const stop = restrictGeaMcp(f.host, agent => f.host.agentPresets.composedPreset(agent.ctx) === 'gea-readonly')
+  const stop = restrictGeaMcp(
+    f.host,
+    agent => f.host.agentPresets.composedPreset(agent.ctx) === 'gea-readonly',
+    () => f.names
+  )
   const agent = f.add('code')
   f.names.add('mcp__gea_gateway__weknora_ask_456')
   f.emit('tools/change')
@@ -120,7 +127,11 @@ it('filters each published tool by Agent and updates both schemas and dispatch a
     [sales, tool],
     [dealer, next]
   ])
-  const stop = restrictGeaMcp(f.host, (agent, name) => grants.get(agent) === name)
+  const stop = restrictGeaMcp(
+    f.host,
+    (agent, name) => grants.get(agent) === name,
+    () => f.names
+  )
   expect(f.visible(sales)).toEqual([tool, 'read'])
   expect(f.visible(dealer)).toEqual(['read', next])
   expect(f.denial(sales, next)).toContain('GEA MCP')
